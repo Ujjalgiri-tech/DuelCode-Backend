@@ -95,12 +95,13 @@ public class SubmissionService {
         try {
             SubmissionProcessor.applyEvaluation(submission, judge0Service, testCaseRepository,
                 languageService, submissionResultRepository);
-        } catch (Exception e) {
+        } catch (DuelCode_Backend.exception.Judge0Exception | DuelCode_Backend.exception.CodeExecutionException e) {
+            // Judge0 unavailable / evaluation could not complete -> Internal Error result, still recorded.
             submission.setVerdict(Verdict.INTERNAL_ERROR);
             submission.setExecutionStatus(ExecutionStatus.FAILED);
-            submission = submissionRepository.save(submission);
-            if (e instanceof RuntimeException re) throw re;
-            throw new DuelCode_Backend.exception.CodeExecutionException("Evaluation failed", e);
+        } catch (RuntimeException e) {
+            submission.setVerdict(Verdict.INTERNAL_ERROR);
+            submission.setExecutionStatus(ExecutionStatus.FAILED);
         }
         submission = submissionRepository.save(submission);
         return SubmissionDTO.from(submission, true);
