@@ -24,12 +24,18 @@ public class SubmissionDTO {
     private Long id;
     private Long userId;
     private Long problemId;
+    /** Alias for problemId matching the question-bank naming. */
+    private Long questionId;
     private Long contestId;
     private String sourceCode;
     private String programmingLanguage;
+    private Integer judge0LanguageId;
     private String judge0Token;
     private ExecutionStatus executionStatus;
     private Verdict verdict;
+    /** Final verdict alias, e.g. Accepted/Wrong Answer... kept as enum name. */
+    private Integer passedTestCases;
+    private Integer totalTestCases;
     private Double executionTime; // seconds
     private Integer memoryUsed;   // kilobytes
     private LocalDateTime submittedAt;
@@ -38,16 +44,21 @@ public class SubmissionDTO {
         if (s == null) {
             return null;
         }
+        Long problemId = s.getProblem() == null ? null : s.getProblem().getId();
         return SubmissionDTO.builder()
             .id(s.getId())
             .userId(s.getUser() == null ? null : s.getUser().getId())
-            .problemId(s.getProblem() == null ? null : s.getProblem().getId())
+            .problemId(problemId)
+            .questionId(problemId)
             .contestId(s.getContest() == null ? null : s.getContest().getId())
             .sourceCode(includeSourceCode ? s.getSourceCode() : null)
             .programmingLanguage(s.getProgrammingLanguage())
+            .judge0LanguageId(s.getJudge0LanguageId())
             .judge0Token(s.getJudge0Token())
             .executionStatus(s.getExecutionStatus())
             .verdict(s.getVerdict())
+            .passedTestCases(s.getPassedTestCases())
+            .totalTestCases(s.getTotalTestCases())
             .executionTime(s.getExecutionTime())
             .memoryUsed(s.getMemoryUsed())
             .submittedAt(s.getSubmittedAt())

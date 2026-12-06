@@ -360,3 +360,24 @@ Frontend framework in this repo is external; nothing under frontend paths is mod
 - `logging.level.org.hibernate.SQL=INFO`; lower in production. `spring.jpa.show-sql=true` per requirement; disable in prod.
 - Judge0 availability + a reachable MySQL are runtime prerequisites; tests mock Judge0 and use H2.
 - Admin promotion (grant `ROLE_ADMIN`) is DB-seeded; no public endpoint elevates roles.
+
+
+## Question Bank + Judge0 (DuelCode large question bank)
+
+### Question bank seeding
+- 300+ original questions across 15 modules, structured JSON at `src/main/resources/question-bank/questions.json`.
+- Regenerate with Python 3: `python scripts/bank/generate_question_bank.py` (computes test outputs with reference solutions).
+- Auto-imported on startup (idempotent, `duelcode.question-bank.import-on-startup=true`, batch `duelcode.question-bank.batch-size=50`).
+- Manual batched admin import: `POST /api/admin/questions/import?batchSize=50` (ROLE_ADMIN) -> `{inserted, skipped, rejected, totalProcessed, errors}`.
+- Question APIs: `GET /api/questions`, `GET /api/questions/{id}`, `GET /api/questions/slug/{slug}`, `GET /api/questions/module/{moduleId}`, `GET /api/questions/{id}/testcases` (public samples only; hidden never exposed). Existing `/api/problems` unchanged.
+
+### Judge0 code execution (backend-only)
+- `GET /api/languages` -> supported languages with REAL Judge0 ids fetched from Judge0 `GET /languages` (cached in-memory + `supported_languages` table). Nothing hardcoded; no credentials exposed.
+- `POST /api/code/run` `{sourceCode, languageId, input}` -> `{stdout, stderr, compileOutput, status, statusId, time, memory, token}`. Custom input only; hidden tests NOT run.
+- `POST /api/code/submit` `{questionId, sourceCode, languageId}` -> final verdict `{verdict, passedTestCases, totalTestCases, executionTime, memoryUsed, ...}`. Runs visible + hidden tests from MySQL; stores submission history + per-test results; never returns hidden test data. Existing async `POST /api/submissions` unchanged. `GET /api/submissions/{id}`, `GET /api/submissions/history`.
+- Supported languages: **C, C++, Java, Python 3, JavaScript (Node.js)** where available on the Judge0 instance.
+- Code always runs in Judge0's sandbox (never on this server); CPU/memory limits; request-size limits; per-user rate limit; auth required. Bounded polling with backoff; `wait=true` not used. Batch submissions where appropriate. Evaluation policy `judge0.evaluation-policy=RUN_ALL_TESTS|STOP_ON_FIRST_FAILURE`.
+- Env: `JUDGE0_BASE_URL`, `JUDGE0_API_KEY`, `JUDGE0_API_HOST` (+ optional `JUDGE0_AUTH_TOKEN`, `JUDGE0_AUTH_USER`, `JUDGE0_REQUEST_TIMEOUT_MS`, `JUDGE0_POLL_INTERVAL_MS`, `JUDGE0_MAX_POLL_ATTEMPTS`). See `.env.example`.
+
+### OAuth2 (Google) - optional
+Google OAuth2 is OPTIONAL; app starts without `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`. To enable: set both env vars + `OAUTH2_REDIRECT_URI` (default `http://localhost:8080/login/oauth2/code/google`); frontend callback `${FRONTEND_URL}/auth/callback`. Frontend Google button -> `/oauth2/authorization/google`.

@@ -46,6 +46,10 @@ public class Submission {
     @Column(name = "programming_language", nullable = false, length = 50)
     private String programmingLanguage;
 
+    /** Judge0 numeric language id used at execution time (resolved at runtime). */
+    @Column(name = "judge0_language_id")
+    private Integer judge0LanguageId;
+
     @Column(name = "judge0_token", length = 255)
     private String judge0Token;
 
@@ -58,6 +62,22 @@ public class Submission {
     @Column(nullable = false, length = 30)
     @Builder.Default
     private Verdict verdict = Verdict.PENDING;
+
+    @Column(name = "passed_test_cases")
+    @Builder.Default
+    private Integer passedTestCases = 0;
+
+    @Column(name = "total_test_cases")
+    @Builder.Default
+    private Integer totalTestCases = 0;
+
+    /** Captured compile output (not hidden test data). */
+    @Column(name = "compilation_output", columnDefinition = "TEXT")
+    private String compilationOutput;
+
+    /** Captured stderr (not hidden test data). */
+    @Column(columnDefinition = "TEXT")
+    private String stderr;
 
     @Column(name = "execution_time")
     private Double executionTime; // seconds
@@ -73,5 +93,7 @@ public class Submission {
         if (this.submittedAt == null) {
             this.submittedAt = LocalDateTime.now();
         }
+        if (this.passedTestCases == null) this.passedTestCases = 0;
+        if (this.totalTestCases == null) this.totalTestCases = 0;
     }
 }

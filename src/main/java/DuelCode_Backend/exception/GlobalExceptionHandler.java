@@ -133,6 +133,13 @@ public class GlobalExceptionHandler {
                 ex.getMessage() != null ? ex.getMessage() : "Forbidden"));
     }
 
+    // --- Rate limiting ---
+    @ExceptionHandler(DuelCode_Backend.exception.RateLimitException.class)
+    public ResponseEntity<ApiResponse<Void>> handleRateLimit(DuelCode_Backend.exception.RateLimitException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+            .body(ApiResponse.error(HttpStatus.TOO_MANY_REQUESTS.value(), ex.getMessage()));
+    }
+
     // --- Judge0 / code execution ---
     @ExceptionHandler(Judge0Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleJudge0(Judge0Exception ex) {

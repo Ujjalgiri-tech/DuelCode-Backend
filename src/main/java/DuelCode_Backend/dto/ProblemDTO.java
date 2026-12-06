@@ -8,8 +8,13 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 /**
@@ -24,13 +29,22 @@ public class ProblemDTO {
 
     private Long id;
     private String title;
+    private String slug;
     private String description;
     private Difficulty difficulty;
     private String constraints;
     private String inputFormat;
     private String outputFormat;
+    /** Legacy raw examples payload (kept for backward compatibility). */
     private String examples;
+    /** Structured public examples. */
+    private List<ExampleDTO> exampleList;
     private List<String> supportedLanguages;
+    /** Language-specific starter code keyed by canonical language. */
+    private Map<String, String> starterCode;
+    private List<String> tags;
+    private String editorial;
+    private Boolean active;
     private Integer timeLimit;
     private Integer memoryLimit;
     private Long createdById;
@@ -50,16 +64,35 @@ public class ProblemDTO {
                 .map(String::trim).filter(s -> !s.isEmpty()).collect(Collectors.toList());
         Long createdById = problem.getCreatedBy() == null ? null : problem.getCreatedBy().getId();
         String createdBy = problem.getCreatedBy() == null ? null : problem.getCreatedBy().getUsername();
+
+        List<ExampleDTO> examples = new ArrayList<>();
+        if (problem.getExampleList() != null) {
+            examples = problem.getExampleList().stream()
+                .sorted(Comparator.comparing(e -> e.getOrdinal() == null ? 0 : e.getOrdinal()))
+                .map(ExampleDTO::from).collect(Collectors.toList());
+        }
+
+        Map<String, String> starter = problem.getStarterCode() == null
+            ? new HashMap<>() : new HashMap<>(problem.getStarterCode());
+        List<String> tags = problem.getTags() == null ? List.of()
+            : problem.getTags().stream().sorted().collect(Collectors.toList());
+
         return ProblemDTO.builder()
             .id(problem.getId())
             .title(problem.getTitle())
+            .slug(problem.getSlug())
             .description(problem.getDescription())
             .difficulty(problem.getDifficulty())
             .constraints(problem.getConstraints())
             .inputFormat(problem.getInputFormat())
             .outputFormat(problem.getOutputFormat())
             .examples(problem.getExamples())
+            .exampleList(examples)
             .supportedLanguages(langs)
+            .starterCode(starter)
+            .tags(tags)
+            .editorial(problem.getEditorial())
+            .active(problem.getActive())
             .timeLimit(problem.getTimeLimit())
             .memoryLimit(problem.getMemoryLimit())
             .createdById(createdById)
@@ -70,4 +103,11 @@ public class ProblemDTO {
             .updatedAt(problem.getUpdatedAt())
             .build();
     }
+
+    /** Sorted tag set helper. */
+    public List<String> getTags() {
+        return tags == null ? List.of() : tags;
+    }
+
+    static TreeSet<String> noop() { return new TreeSet<>(); }
 }

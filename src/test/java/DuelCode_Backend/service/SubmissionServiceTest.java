@@ -28,9 +28,16 @@ class SubmissionServiceTest {
     @Mock UserRepository userRepository;
     @Mock SubmissionPersister submissionPersister;
     @Mock SubmissionProcessor submissionProcessor;
+    @Mock DuelCode_Backend.repository.ProblemRepository problemRepository;
+    @Mock DuelCode_Backend.repository.TestCaseRepository testCaseRepository;
+    @Mock DuelCode_Backend.repository.SubmissionResultRepository submissionResultRepository;
+    @Mock DuelCode_Backend.judge0.service.Judge0Service judge0Service;
+    @Mock LanguageService languageService;
+    @Mock ExecutionRateLimiter rateLimiter;
 
     private SubmissionService service() {
-        return new SubmissionService(submissionRepository, userRepository, submissionPersister, submissionProcessor);
+        return new SubmissionService(submissionRepository, userRepository, submissionPersister, submissionProcessor,
+            problemRepository, testCaseRepository, submissionResultRepository, judge0Service, languageService, rateLimiter);
     }
 
     private Submission submission(long id, long userId) {

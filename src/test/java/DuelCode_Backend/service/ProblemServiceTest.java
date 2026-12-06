@@ -26,8 +26,9 @@ class ProblemServiceTest {
 
     @Mock ProblemRepository problemRepository;
     @Mock UserRepository userRepository;
+    @Mock DuelCode_Backend.repository.ModuleRepository moduleRepository;
 
-    private ProblemService service() { return new ProblemService(problemRepository, userRepository); }
+    private ProblemService service() { return new ProblemService(problemRepository, userRepository, moduleRepository); }
 
     private Problem problem(long id, String title, Difficulty d) {
         return Problem.builder().id(id).title(title).description("d").difficulty(d).build();
