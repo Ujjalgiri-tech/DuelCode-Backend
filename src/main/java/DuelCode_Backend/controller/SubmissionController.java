@@ -33,6 +33,12 @@ public class SubmissionController {
         return ApiResponse.success(submissionService.getSubmissionHistory(authentication.getName(), pageable));
     }
 
+    /** Current user's submission history (alias matching /api/submissions/history). */
+    @GetMapping("/history")
+    public ApiResponse<Page<SubmissionDTO>> historyAlias(Authentication authentication, Pageable pageable) {
+        return ApiResponse.success(submissionService.getSubmissionHistory(authentication.getName(), pageable));
+    }
+
     /** Current user's accepted submissions (solved questions). */
     @GetMapping("/solved")
     public ApiResponse<java.util.List<SubmissionDTO>> solved(Authentication authentication) {

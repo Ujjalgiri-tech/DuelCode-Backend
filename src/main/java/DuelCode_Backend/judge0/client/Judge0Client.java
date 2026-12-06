@@ -47,7 +47,7 @@ public class Judge0Client {
         factory.setReadTimeout(Duration.ofMillis(properties.getRequestTimeoutMs()));
 
         builder = builder
-            .baseUrl(stripTrailingSlash(properties.getApiUrl()))
+            .baseUrl(stripTrailingSlash(properties.getResolvedBaseUrl()))
             .requestFactory(factory)
             .defaultHeader("Content-Type", MediaType.APPLICATION_JSON_VALUE);
 
@@ -113,6 +113,36 @@ public class Judge0Client {
             throw e;
         } catch (RestClientException e) {
             throw new Judge0Exception("Judge0 get submission error: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * POST /submissions/batch -> array of tokens (order preserved).
+     * Used when the provider supports batch creation; caller handles fallback.
+     */
+    public List<String> createSubmissionsBatch(List<Judge0SubmissionRequest> requests) {
+        try {
+            org.springframework.core.ParameterizedTypeReference<List<Judge0SubmissionResponse>> type =
+                new org.springframework.core.ParameterizedTypeReference<>() {};
+            List<Judge0SubmissionResponse> resp = restClient.post()
+                .uri("/submissions/batch?base64_encoded=false")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(java.util.Map.of("submissions", requests))
+                .retrieve()
+                .onStatus(status -> status.isError(), (req, res) -> {
+                    throw new Judge0Exception("Judge0 batch submission failed: HTTP " + res.getStatusCode());
+                })
+                .body(type);
+            if (resp == null) return List.of();
+            java.util.List<String> tokens = new java.util.ArrayList<>();
+            for (Judge0SubmissionResponse r : resp) {
+                if (r != null && r.getToken() != null && !r.getToken().isBlank()) tokens.add(r.getToken());
+            }
+            return tokens;
+        } catch (Judge0Exception e) {
+            throw e;
+        } catch (RestClientException e) {
+            throw new Judge0Exception("Judge0 batch submission error: " + e.getMessage(), e);
         }
     }
 

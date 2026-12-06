@@ -8,6 +8,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
+import java.util.Optional;
+
 @Repository
 public interface ProblemRepository extends JpaRepository<Problem, Long>, JpaSpecificationExecutor<Problem> {
 
@@ -20,4 +23,16 @@ public interface ProblemRepository extends JpaRepository<Problem, Long>, JpaSpec
     Page<Problem> findByModuleId(Long moduleId, Pageable pageable);
 
     Page<Problem> findByModuleIdAndDifficulty(Long moduleId, Difficulty difficulty, Pageable pageable);
+
+    Optional<Problem> findBySlug(String slug);
+
+    Optional<Problem> findBySlugIgnoreCase(String slug);
+
+    boolean existsBySlug(String slug);
+
+    boolean existsByTitleIgnoreCase(String title);
+
+    long countByModuleId(Long moduleId);
+
+    List<Problem> findByModuleId(Long moduleId);
 }

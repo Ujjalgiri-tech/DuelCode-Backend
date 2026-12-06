@@ -26,9 +26,10 @@ class AuthServiceTest {
     @Mock RoleRepository roleRepository;
     @Mock JwtService jwtService;
     @Mock TokenBlacklistService tokenBlacklistService;
+    @Mock org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
 
     private AuthService service() {
-        return new AuthService(userRepository, roleRepository, jwtService, tokenBlacklistService);
+        return new AuthService(userRepository, roleRepository, jwtService, tokenBlacklistService, passwordEncoder);
     }
 
     private Role userRole() {
@@ -127,3 +128,4 @@ class AuthServiceTest {
         assertThrows(IllegalStateException.class, () -> service().registerOrGetUser("g", null, null, null));
     }
 }
+

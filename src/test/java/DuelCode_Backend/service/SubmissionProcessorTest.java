@@ -5,6 +5,7 @@ import DuelCode_Backend.judge0.service.Judge0Service;
 import DuelCode_Backend.model.*;
 import DuelCode_Backend.Enum.*;
 import DuelCode_Backend.repository.SubmissionRepository;
+import DuelCode_Backend.repository.SubmissionResultRepository;
 import DuelCode_Backend.repository.TestCaseRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,10 +24,13 @@ class SubmissionProcessorTest {
 
     @Mock SubmissionRepository submissionRepository;
     @Mock TestCaseRepository testCaseRepository;
+    @Mock SubmissionResultRepository submissionResultRepository;
     @Mock Judge0Service judge0Service;
+    @Mock LanguageService languageService;
 
     private SubmissionProcessor processor() {
-        return new SubmissionProcessor(submissionRepository, testCaseRepository, judge0Service);
+        return new SubmissionProcessor(submissionRepository, testCaseRepository, submissionResultRepository,
+            judge0Service, languageService);
     }
 
     private Submission pending() {
@@ -35,12 +39,18 @@ class SubmissionProcessorTest {
             .executionStatus(ExecutionStatus.PENDING).verdict(Verdict.PENDING).build();
     }
 
+    private void stubLanguage() {
+        when(languageService.toCanonical("JAVA")).thenReturn(Optional.of(ProgrammingLanguage.JAVA));
+        when(languageService.resolveJudge0LanguageId(ProgrammingLanguage.JAVA)).thenReturn(62);
+    }
+
     @Test
     void processesAndPersistsAcceptedVerdict() {
         Submission s = pending();
         when(submissionRepository.findById(1L)).thenReturn(Optional.of(s));
         when(testCaseRepository.findByProblemIdOrderByIdAsc(1L)).thenReturn(List.of(TestCase.builder().expectedOutput("o").build()));
-        when(judge0Service.evaluate(anyString(), eq(ProgrammingLanguage.JAVA), anyList(), anyDouble(), anyInt()))
+        stubLanguage();
+        when(judge0Service.evaluate(anyString(), eq(62), anyList(), anyDouble(), anyInt()))
             .thenReturn(Judge0Evaluation.of(Verdict.ACCEPTED, 0.05, 2048, "tok", "accepted"));
 
         processor().processAsync(1L);
@@ -57,7 +67,8 @@ class SubmissionProcessorTest {
         Submission s = pending();
         when(submissionRepository.findById(1L)).thenReturn(Optional.of(s));
         when(testCaseRepository.findByProblemIdOrderByIdAsc(1L)).thenReturn(List.of(TestCase.builder().build()));
-        when(judge0Service.evaluate(anyString(), any(), anyList(), anyDouble(), anyInt()))
+        stubLanguage();
+        when(judge0Service.evaluate(anyString(), anyInt(), anyList(), anyDouble(), anyInt()))
             .thenThrow(new DuelCode_Backend.exception.Judge0Exception("down"));
 
         processor().processAsync(1L);
@@ -79,9 +90,10 @@ class SubmissionProcessorTest {
         when(submissionRepository.findById(1L)).thenReturn(Optional.of(s));
         List<TestCase> cases = List.of(TestCase.builder().isSample(true).build(), TestCase.builder().isSample(false).build());
         when(testCaseRepository.findByProblemIdOrderByIdAsc(1L)).thenReturn(cases);
-        when(judge0Service.evaluate(anyString(), any(), anyList(), anyDouble(), anyInt()))
+        stubLanguage();
+        when(judge0Service.evaluate(anyString(), anyInt(), anyList(), anyDouble(), anyInt()))
             .thenReturn(Judge0Evaluation.of(Verdict.WRONG_ANSWER, null, null, null, null));
         processor().processAsync(1L);
-        verify(judge0Service).evaluate(anyString(), any(), eq(cases), anyDouble(), anyInt());
+        verify(judge0Service).evaluate(anyString(), anyInt(), eq(cases), anyDouble(), anyInt());
     }
 }

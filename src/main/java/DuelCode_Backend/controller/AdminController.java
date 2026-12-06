@@ -22,6 +22,7 @@ public class AdminController {
     private final DuelCode_Backend.repository.SubmissionRepository submissionRepository;
     private final DuelCode_Backend.repository.ContestRepository contestRepository;
     private final ModuleService moduleService;
+    private final DuelCode_Backend.service.QuestionBankImporter questionBankImporter;
 
     @GetMapping("/stats")
     public ApiResponse<java.util.Map<String, Object>> stats() {
@@ -67,7 +68,7 @@ public class AdminController {
         return ApiResponse.success(list);
     }
 
-    // --- Module management ---
+    // --- Question-bank import ---\n    @PostMapping("/questions/import")\n    public ApiResponse<DuelCode_Backend.dto.QuestionImportReport> importQuestions(\n            @RequestBody java.util.List<DuelCode_Backend.dto.QuestionBankEntry> entries,\n            @RequestParam(defaultValue = "50") int batchSize) {\n        return ApiResponse.success(questionBankImporter.importQuestions(entries, batchSize));\n    }\n\n    // --- Module management ---
     @GetMapping("/modules")
     public ApiResponse<java.util.List<DuelCode_Backend.model.Module>> listModules() {
         return ApiResponse.success(moduleService.listAll());
@@ -91,3 +92,6 @@ public class AdminController {
         moduleService.delete(id);
     }
 }
+
+
+

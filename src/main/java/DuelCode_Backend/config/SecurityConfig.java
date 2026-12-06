@@ -86,6 +86,13 @@ public class SecurityConfig {
                 // Submissions: authenticated; per-user ownership enforced in service; admin for cross-user
                 .requestMatchers(HttpMethod.POST, "/api/submissions").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/submissions/**").authenticated()
+                // Question bank: read for authenticated users
+                .requestMatchers(HttpMethod.GET, "/api/questions/**").authenticated()
+                // Languages: read for authenticated users (no Judge0 credentials exposed)
+                .requestMatchers(HttpMethod.GET, "/api/languages/**").authenticated()
+                // Code execution: authenticated + per-user rate limited
+                .requestMatchers(HttpMethod.POST, "/api/code/run").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/code/submit").authenticated()
                 // Challenges / invitations: authenticated
                 .requestMatchers("/api/challenges/**").authenticated()
                 // Contests: authenticated; management admin-only                .requestMatchers(HttpMethod.GET, "/api/contests/**").authenticated()
@@ -132,9 +139,5 @@ public class SecurityConfig {
         return http.build();
     }
 
-    /** BCrypt password encoder for local email/password authentication. */
-    @Bean
-    public org.springframework.security.crypto.password.PasswordEncoder passwordEncoder() {
-        return new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder();
-    }
 }
+

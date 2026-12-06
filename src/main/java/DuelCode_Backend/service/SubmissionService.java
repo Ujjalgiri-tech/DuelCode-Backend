@@ -2,19 +2,30 @@ package DuelCode_Backend.service;
 
 import DuelCode_Backend.dto.SubmissionDTO;
 import DuelCode_Backend.dto.SubmissionRequest;
+import DuelCode_Backend.dto.SubmitSolutionRequest;
+import DuelCode_Backend.exception.InvalidRequestException;
 import DuelCode_Backend.exception.ResourceNotFoundException;
 import DuelCode_Backend.Enum.ExecutionStatus;
+import DuelCode_Backend.Enum.ProgrammingLanguage;
 import DuelCode_Backend.Enum.Verdict;
+import DuelCode_Backend.model.Problem;
 import DuelCode_Backend.model.Submission;
 import DuelCode_Backend.model.User;
+import DuelCode_Backend.repository.ProblemRepository;
 import DuelCode_Backend.repository.SubmissionRepository;
+import DuelCode_Backend.repository.SubmissionResultRepository;
+import DuelCode_Backend.repository.TestCaseRepository;
 import DuelCode_Backend.repository.UserRepository;
+import DuelCode_Backend.judge0.service.Judge0Service;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.Arrays;
 
 @Service
 @RequiredArgsConstructor
@@ -25,6 +36,13 @@ public class SubmissionService {
     private final UserRepository userRepository;
     private final SubmissionPersister submissionPersister;
     private final SubmissionProcessor submissionProcessor;
+    // --- for synchronous submission (POST /api/code/submit) ---
+    private final ProblemRepository problemRepository;
+    private final TestCaseRepository testCaseRepository;
+    private final SubmissionResultRepository submissionResultRepository;
+    private final Judge0Service judge0Service;
+    private final LanguageService languageService;
+    private final ExecutionRateLimiter rateLimiter;
 
     /**
      * Submit source code. Validates problem/language/contest; saves PENDING;
@@ -32,11 +50,78 @@ public class SubmissionService {
      * Execution results are NOT trusted from the frontend.
      */
     public SubmissionDTO submit(String userEmail, SubmissionRequest request) {
+        rateLimiter.checkAndRecord(userEmail);
         Long submissionId = submissionPersister.persistPending(userEmail, request);
         submissionProcessor.processAsync(submissionId);
         Submission saved = submissionRepository.findById(submissionId)
             .orElseThrow(() -> new ResourceNotFoundException("Submission not found with id: " + submissionId));
         return SubmissionDTO.from(saved, true);
+    }
+
+    /**
+     * Submit a solution and return the FINAL verdict synchronously (POST /api/code/submit).
+     * Validates question + language; loads visible+hidden test cases; executes each
+     * via Judge0; stores submission history + per-test results; never returns hidden data.
+     */
+    @Transactional
+    public SubmissionDTO submitSolution(String userEmail, SubmitSolutionRequest request) {
+        if (request == null) throw new InvalidRequestException("Request body is required");
+        if (request.getSourceCode() == null || request.getSourceCode().isBlank()) {
+            throw new InvalidRequestException("sourceCode is required");
+        }
+        User user = userRepository.findByEmail(userEmail)
+            .orElseThrow(() -> new ResourceNotFoundException("User not found with email: " + userEmail));
+        Problem problem = problemRepository.findById(request.getQuestionId())
+            .orElseThrow(() -> new ResourceNotFoundException("Question not found with id: " + request.getQuestionId()));
+        if (!Boolean.TRUE.equals(problem.getActive())) {
+            throw new InvalidRequestException("Question is not active: " + request.getQuestionId());
+        }
+
+        ProgrammingLanguage language = resolveLanguage(request, problem);
+
+        Submission submission = Submission.builder()
+            .user(user)
+            .problem(problem)
+            .sourceCode(request.getSourceCode())
+            .programmingLanguage(language.canonicalName())
+            .executionStatus(ExecutionStatus.PENDING)
+            .verdict(Verdict.PENDING)
+            .passedTestCases(0)
+            .totalTestCases(0)
+            .submittedAt(LocalDateTime.now())
+            .build();
+        submission = submissionRepository.save(submission);
+
+        try {
+            SubmissionProcessor.applyEvaluation(submission, judge0Service, testCaseRepository,
+                languageService, submissionResultRepository);
+        } catch (Exception e) {
+            submission.setVerdict(Verdict.INTERNAL_ERROR);
+            submission.setExecutionStatus(ExecutionStatus.FAILED);
+            submission = submissionRepository.save(submission);
+            if (e instanceof RuntimeException re) throw re;
+            throw new DuelCode_Backend.exception.CodeExecutionException("Evaluation failed", e);
+        }
+        submission = submissionRepository.save(submission);
+        return SubmissionDTO.from(submission, true);
+    }
+
+    private ProgrammingLanguage resolveLanguage(SubmitSolutionRequest request, Problem problem) {
+        ProgrammingLanguage language = languageService.requireSupportedLanguage(
+            request.getLanguageId(), request.getProgrammingLanguage());
+        validateLanguageSupported(problem, language);
+        return language;
+    }
+
+    private void validateLanguageSupported(Problem problem, ProgrammingLanguage language) {
+        String supported = problem.getSupportedLanguages();
+        if (supported == null || supported.isBlank()) return;
+        boolean ok = Arrays.stream(supported.split(","))
+            .map(String::trim).filter(s -> !s.isEmpty())
+            .anyMatch(s -> s.equalsIgnoreCase(language.canonicalName())
+                || s.equalsIgnoreCase(language.getDisplayName())
+                || ProgrammingLanguage.fromName(s).map(l -> l == language).orElse(false));
+        if (!ok) throw new InvalidRequestException("Language " + language.canonicalName() + " is not supported for this problem");
     }
 
     public Page<SubmissionDTO> getSubmissionHistory(String userEmail, Pageable pageable) {

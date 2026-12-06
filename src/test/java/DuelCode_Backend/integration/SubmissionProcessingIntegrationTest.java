@@ -29,18 +29,21 @@ class SubmissionProcessingIntegrationTest {
     @Autowired RoleRepository roleRepository;
 
     @MockBean Judge0Service judge0Service;
+    @MockBean DuelCode_Backend.service.LanguageService languageService;
 
     @Test
     void submitSavesPendingThenAsyncProcessesToVerdict() throws Exception {
         Role role = roleRepository.findByName("ROLE_USER").orElseGet(() -> roleRepository.save(Role.builder().name("ROLE_USER").build()));
         User user = userRepository.save(User.builder().email("sub-" + System.nanoTime() + "@e.com").username("sub" + System.nanoTime())
             .roles(new HashSet<>(Set.of(role))).build());
-        Problem problem = problemRepository.save(Problem.builder().title("P").description("d").difficulty(Difficulty.EASY)
+        Problem problem = problemRepository.save(Problem.builder().title("SubP-" + System.nanoTime()).description("d").difficulty(Difficulty.EASY)
             .timeLimit(2).memoryLimit(256).build());
         testCaseRepository.save(TestCase.builder().problem(problem).input("").expectedOutput("42").isSample(true).build());
         testCaseRepository.save(TestCase.builder().problem(problem).input("x").expectedOutput("42").isSample(false).build()); // hidden
 
-        when(judge0Service.evaluate(anyString(), eq(ProgrammingLanguage.JAVA), anyList(), anyDouble(), anyInt()))
+        when(languageService.toCanonical("JAVA")).thenReturn(java.util.Optional.of(ProgrammingLanguage.JAVA));
+        when(languageService.resolveJudge0LanguageId(ProgrammingLanguage.JAVA)).thenReturn(62);
+        when(judge0Service.evaluate(anyString(), anyInt(), anyList(), anyDouble(), anyInt()))
             .thenReturn(Judge0Evaluation.of(Verdict.ACCEPTED, 0.01, 2048, "tok", "accepted"));
 
         var req = DuelCode_Backend.dto.SubmissionRequest.builder()
@@ -71,7 +74,7 @@ class SubmissionProcessingIntegrationTest {
         Role role = roleRepository.findByName("ROLE_USER").orElseGet(() -> roleRepository.save(Role.builder().name("ROLE_USER").build()));
         User user = userRepository.save(User.builder().email("u" + System.nanoTime() + "@e.com").username("u" + System.nanoTime())
             .roles(new HashSet<>(Set.of(role))).build());
-        Problem problem = problemRepository.save(Problem.builder().title("P").description("d").difficulty(Difficulty.EASY).build());
+        Problem problem = problemRepository.save(Problem.builder().title("PX").description("d").difficulty(Difficulty.EASY).build());
         var req = DuelCode_Backend.dto.SubmissionRequest.builder()
             .problemId(problem.getId()).sourceCode("x").programmingLanguage("NOT_A_LANG").build();
         assertThrows(DuelCode_Backend.exception.InvalidRequestException.class, () -> submissionService.submit(user.getEmail(), req));
@@ -87,3 +90,7 @@ class SubmissionProcessingIntegrationTest {
         assertThrows(DuelCode_Backend.exception.ResourceNotFoundException.class, () -> submissionService.submit(user.getEmail(), req));
     }
 }
+
+
+
+
