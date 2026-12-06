@@ -1,0 +1,77 @@
+package DuelCode_Backend.model;
+
+import DuelCode_Backend.Enum.*;
+
+import jakarta.persistence.*;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name = "submissions", indexes = {
+    @Index(name = "idx_submissions_user", columnList = "user_id"),
+    @Index(name = "idx_submissions_problem", columnList = "problem_id"),
+    @Index(name = "idx_submissions_verdict", columnList = "verdict"),
+    @Index(name = "idx_submissions_contest", columnList = "contest_id"),
+    @Index(name = "idx_submissions_submitted_at", columnList = "submitted_at")
+})
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class Submission {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "user_id", nullable = false)
+    private User user; // userId
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "problem_id", nullable = false)
+    private Problem problem; // problemId
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "contest_id")
+    private Contest contest; // optional contest context
+
+    @Column(name = "source_code", nullable = false, columnDefinition = "TEXT")
+    private String sourceCode;
+
+    @Column(name = "programming_language", nullable = false, length = 50)
+    private String programmingLanguage;
+
+    @Column(name = "judge0_token", length = 255)
+    private String judge0Token;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "execution_status", nullable = false, length = 30)
+    @Builder.Default
+    private ExecutionStatus executionStatus = ExecutionStatus.PENDING;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    @Builder.Default
+    private Verdict verdict = Verdict.PENDING;
+
+    @Column(name = "execution_time")
+    private Double executionTime; // seconds
+
+    @Column(name = "memory_used")
+    private Integer memoryUsed; // kilobytes
+
+    @Column(name = "submitted_at", nullable = false, updatable = false)
+    private LocalDateTime submittedAt;
+
+    @PrePersist
+    protected void onCreate() {
+        if (this.submittedAt == null) {
+            this.submittedAt = LocalDateTime.now();
+        }
+    }
+}

@@ -1,0 +1,87 @@
+package DuelCode_Backend.service;
+
+import DuelCode_Backend.judge0.dto.Judge0Evaluation;
+import DuelCode_Backend.judge0.service.Judge0Service;
+import DuelCode_Backend.model.*;
+import DuelCode_Backend.Enum.*;
+import DuelCode_Backend.repository.SubmissionRepository;
+import DuelCode_Backend.repository.TestCaseRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class SubmissionProcessorTest {
+
+    @Mock SubmissionRepository submissionRepository;
+    @Mock TestCaseRepository testCaseRepository;
+    @Mock Judge0Service judge0Service;
+
+    private SubmissionProcessor processor() {
+        return new SubmissionProcessor(submissionRepository, testCaseRepository, judge0Service);
+    }
+
+    private Submission pending() {
+        Problem p = Problem.builder().id(1L).timeLimit(2).memoryLimit(256).build();
+        return Submission.builder().id(1L).problem(p).sourceCode("code").programmingLanguage("JAVA")
+            .executionStatus(ExecutionStatus.PENDING).verdict(Verdict.PENDING).build();
+    }
+
+    @Test
+    void processesAndPersistsAcceptedVerdict() {
+        Submission s = pending();
+        when(submissionRepository.findById(1L)).thenReturn(Optional.of(s));
+        when(testCaseRepository.findByProblemIdOrderByIdAsc(1L)).thenReturn(List.of(TestCase.builder().expectedOutput("o").build()));
+        when(judge0Service.evaluate(anyString(), eq(ProgrammingLanguage.JAVA), anyList(), anyDouble(), anyInt()))
+            .thenReturn(Judge0Evaluation.of(Verdict.ACCEPTED, 0.05, 2048, "tok", "accepted"));
+
+        processor().processAsync(1L);
+
+        verify(submissionRepository, atLeastOnce()).save(argThat(sub ->
+            sub.getVerdict() == Verdict.ACCEPTED
+                && sub.getExecutionStatus() == ExecutionStatus.COMPLETED
+                && sub.getJudge0Token().equals("tok")
+                && sub.getMemoryUsed() == 2048));
+    }
+
+    @Test
+    void judge0FailureMarksInternalError() {
+        Submission s = pending();
+        when(submissionRepository.findById(1L)).thenReturn(Optional.of(s));
+        when(testCaseRepository.findByProblemIdOrderByIdAsc(1L)).thenReturn(List.of(TestCase.builder().build()));
+        when(judge0Service.evaluate(anyString(), any(), anyList(), anyDouble(), anyInt()))
+            .thenThrow(new DuelCode_Backend.exception.Judge0Exception("down"));
+
+        processor().processAsync(1L);
+
+        verify(submissionRepository, atLeastOnce()).save(argThat(sub ->
+            sub.getVerdict() == Verdict.INTERNAL_ERROR && sub.getExecutionStatus() == ExecutionStatus.FAILED));
+    }
+
+    @Test
+    void missingSubmissionIsNoOp() {
+        when(submissionRepository.findById(99L)).thenReturn(Optional.empty());
+        assertDoesNotThrow(() -> processor().processAsync(99L));
+        verify(submissionRepository, never()).save(any());
+    }
+
+    @Test
+    void hiddenTestCasesUsedForEvaluation() {
+        Submission s = pending();
+        when(submissionRepository.findById(1L)).thenReturn(Optional.of(s));
+        List<TestCase> cases = List.of(TestCase.builder().isSample(true).build(), TestCase.builder().isSample(false).build());
+        when(testCaseRepository.findByProblemIdOrderByIdAsc(1L)).thenReturn(cases);
+        when(judge0Service.evaluate(anyString(), any(), anyList(), anyDouble(), anyInt()))
+            .thenReturn(Judge0Evaluation.of(Verdict.WRONG_ANSWER, null, null, null, null));
+        processor().processAsync(1L);
+        verify(judge0Service).evaluate(anyString(), any(), eq(cases), anyDouble(), anyInt());
+    }
+}
