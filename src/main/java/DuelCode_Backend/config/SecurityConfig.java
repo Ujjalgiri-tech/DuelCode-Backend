@@ -1,0 +1,140 @@
+package DuelCode_Backend.config;
+
+import DuelCode_Backend.security.JwtAccessDeniedHandler;
+import DuelCode_Backend.security.JwtAuthenticationEntryPoint;
+import DuelCode_Backend.security.JwtAuthenticationFilter;
+import DuelCode_Backend.security.OAuth2AuthenticationFailureHandler;
+import DuelCode_Backend.security.OAuth2AuthenticationSuccessHandler;
+import DuelCode_Backend.service.CustomOAuth2UserService;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+
+@Configuration
+@EnableWebSecurity
+@EnableMethodSecurity(securedEnabled = true, jsr250Enabled = true)
+public class SecurityConfig {
+
+    private static final String ROLE_ADMIN = "ADMIN";
+
+    private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
+    private final JwtAccessDeniedHandler jwtAccessDeniedHandler;
+    private final OAuth2AuthenticationSuccessHandler oAuth2AuthenticationSuccessHandler;
+    private final OAuth2AuthenticationFailureHandler oAuth2AuthenticationFailureHandler;
+    private final CustomOAuth2UserService customOAuth2UserService;
+
+    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
+                          JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint,
+                          JwtAccessDeniedHandler jwtAccessDeniedHandler,
+                          OAuth2AuthenticationSuccessHandler oAuth2AuthenticationSuccessHandler,
+                          OAuth2AuthenticationFailureHandler oAuth2AuthenticationFailureHandler,
+                          CustomOAuth2UserService customOAuth2UserService) {
+        this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+        this.jwtAuthenticationEntryPoint = jwtAuthenticationEntryPoint;
+        this.jwtAccessDeniedHandler = jwtAccessDeniedHandler;
+        this.oAuth2AuthenticationSuccessHandler = oAuth2AuthenticationSuccessHandler;
+        this.oAuth2AuthenticationFailureHandler = oAuth2AuthenticationFailureHandler;
+        this.customOAuth2UserService = customOAuth2UserService;
+    }
+
+    /** Stateless JWT-protected API chain for all /api/** endpoints. */
+    @Bean
+    @Order(1)
+    public SecurityFilterChain apiFilterChain(HttpSecurity http) throws Exception {
+        http
+            .securityMatcher("/api/**")
+            .csrf(csrf -> csrf.disable())
+            .cors(Customizer.withDefaults())
+            .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .authorizeHttpRequests(auth -> auth
+                // Authentication
+                .requestMatchers(HttpMethod.POST, "/api/auth/logout").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/register").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
+                // Current user profile
+                .requestMatchers(HttpMethod.GET, "/api/users/me").authenticated()
+                .requestMatchers(HttpMethod.PUT, "/api/users/me").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/users/me/preferences").authenticated()
+                .requestMatchers(HttpMethod.PUT, "/api/users/me/preferences").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/users/exists").authenticated()
+                // Admin-only user management
+                .requestMatchers(HttpMethod.GET, "/api/users").hasRole(ROLE_ADMIN)
+                .requestMatchers(HttpMethod.DELETE, "/api/users/**").hasRole(ROLE_ADMIN)
+                .requestMatchers(HttpMethod.POST, "/api/users/**").hasRole(ROLE_ADMIN)
+                .requestMatchers(HttpMethod.PUT, "/api/users/{id}").hasRole(ROLE_ADMIN)
+                .requestMatchers(HttpMethod.GET, "/api/users/{id}").authenticated()
+                // Problems: read for authenticated users, write for admin
+                .requestMatchers(HttpMethod.GET, "/api/problems/**").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/problems").hasRole(ROLE_ADMIN)
+                .requestMatchers(HttpMethod.PUT, "/api/problems/**").hasRole(ROLE_ADMIN)
+                .requestMatchers(HttpMethod.DELETE, "/api/problems/**").hasRole(ROLE_ADMIN)
+                // Test cases: public samples readable by authenticated; management admin-only
+                .requestMatchers(HttpMethod.GET, "/api/testcases/**").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/testcases").hasRole(ROLE_ADMIN)
+                .requestMatchers(HttpMethod.PUT, "/api/testcases/**").hasRole(ROLE_ADMIN)
+                .requestMatchers(HttpMethod.DELETE, "/api/testcases/**").hasRole(ROLE_ADMIN)
+                // Submissions: authenticated; per-user ownership enforced in service; admin for cross-user
+                .requestMatchers(HttpMethod.POST, "/api/submissions").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/submissions/**").authenticated()
+                // Challenges / invitations: authenticated
+                .requestMatchers("/api/challenges/**").authenticated()
+                // Contests: authenticated; management admin-only                .requestMatchers(HttpMethod.GET, "/api/contests/**").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/contests").hasRole(ROLE_ADMIN)
+                .requestMatchers(HttpMethod.PUT, "/api/contests/**").hasRole(ROLE_ADMIN)
+                .requestMatchers(HttpMethod.DELETE, "/api/contests/**").hasRole(ROLE_ADMIN)
+                .requestMatchers(HttpMethod.POST, "/api/contests/{id}/register").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/contests/{id}/unregister").authenticated()
+                // Admin-only
+                .requestMatchers("/api/admin/**").hasRole(ROLE_ADMIN)
+                // Leaderboard: authenticated
+                .requestMatchers("/api/leaderboard/**").authenticated()
+                .anyRequest().authenticated()
+            )
+            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+            .exceptionHandling(ex -> ex
+                .authenticationEntryPoint(jwtAuthenticationEntryPoint)
+                .accessDeniedHandler(jwtAccessDeniedHandler));
+        return http.build();
+    }
+
+    /** OAuth2 (Google) login chain. Session used for OAuth2 state (secure cookies). */
+    @Bean
+    @Order(2)
+    public SecurityFilterChain oAuth2FilterChain(HttpSecurity http) throws Exception {
+        http
+            .securityMatcher("/oauth2/**", "/login/oauth2/**")
+            .csrf(csrf -> csrf.disable())
+            .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+            .oauth2Login(oauth2 -> oauth2
+                .userInfoEndpoint(ui -> ui.userService(customOAuth2UserService))
+                .successHandler(oAuth2AuthenticationSuccessHandler)
+                .failureHandler(oAuth2AuthenticationFailureHandler));
+        return http.build();
+    }
+
+    /** Permissive chain for everything else (static resources, root, health). */
+    @Bean
+    @Order(3)
+    public SecurityFilterChain publicFilterChain(HttpSecurity http) throws Exception {
+        http
+            .securityMatcher("/**")
+            .authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
+        return http.build();
+    }
+
+    /** BCrypt password encoder for local email/password authentication. */
+    @Bean
+    public org.springframework.security.crypto.password.PasswordEncoder passwordEncoder() {
+        return new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder();
+    }
+}
