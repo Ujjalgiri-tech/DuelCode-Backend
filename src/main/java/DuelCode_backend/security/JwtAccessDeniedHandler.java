@@ -11,10 +11,7 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 
-/**
- * Invoked when an authenticated user lacks the required role.
- * Returns a consistent 403 JSON response.
- */
+
 @Component
 public class JwtAccessDeniedHandler implements AccessDeniedHandler {
 

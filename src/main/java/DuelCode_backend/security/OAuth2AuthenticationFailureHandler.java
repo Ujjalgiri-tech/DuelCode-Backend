@@ -11,11 +11,7 @@ import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
-/**
- * Invoked when Google OAuth2 login fails (including invalid/missing OAuth2
- * {@code state}, token exchange errors, etc.). Redirects the frontend to an
- * error page. No secrets or OAuth tokens are exposed; only a generic message.
- */
+
 @Component
 public class OAuth2AuthenticationFailureHandler implements AuthenticationFailureHandler {
 

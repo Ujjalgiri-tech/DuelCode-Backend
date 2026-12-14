@@ -16,13 +16,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/**
- * JWT helper built on JJWT. Produces signed (HS256) access tokens.
- *
- * <p>Signing secret loaded from {@code JWT_SECRET} ({@code jwt.secret}); never
- * hardcoded or exposed. Expiration configurable via {@code jwt.expiration-ms}.
- * Each token has a unique {@code jti} so it can be revoked on logout.
- */
+
 @Component
 public class JwtService {
 

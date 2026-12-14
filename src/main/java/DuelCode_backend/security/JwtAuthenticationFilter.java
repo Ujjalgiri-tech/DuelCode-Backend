@@ -15,12 +15,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 
-/**
- * JWT authentication filter. Extracts the Bearer token, validates it (signature,
- * expiry, and revocation on logout), and sets the SecurityContext so downstream
- * role-based authorization works. Invalid/absent tokens are simply ignored; the
- * request proceeds unauthenticated and Spring Security rejects protected routes.
- */
+
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 

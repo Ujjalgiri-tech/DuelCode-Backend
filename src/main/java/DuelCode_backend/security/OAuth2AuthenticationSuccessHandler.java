@@ -16,16 +16,7 @@ import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
-/**
- * Invoked after a successful Google OAuth2 login.
- * <ul>
- *   <li>Registers a new user on first login (Google id, name, email, picture).</li>
- *   <li>Authenticates an existing account otherwise.</li>
- *   <li>Generates a secure application JWT and redirects the frontend.</li>
- * </ul>
- * OAuth2 {@code state} was validated by Spring Security. No OAuth tokens or
- * secrets are logged/exposed; only the issued application JWT is passed along.
- */
+
 @Component
 public class OAuth2AuthenticationSuccessHandler implements AuthenticationSuccessHandler {
 
