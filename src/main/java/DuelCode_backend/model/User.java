@@ -51,6 +51,24 @@ public class User {
     @Column(name = "password", length = 255)
     private String password;
 
+    /**
+     * True when the email address has been verified (via OTP or Google OAuth2).
+     * Unverified accounts cannot authenticate with email/password.
+     */
+    @Column(name = "email_verified", nullable = false)
+    @Builder.Default
+    private boolean emailVerified = false;
+
+    /**
+     * When true, the user must change their password on next login (e.g. admin bootstrap).
+     */
+    @Column(name = "must_change_password", nullable = false)
+    @Builder.Default
+    private boolean mustChangePassword = false;
+
+    @Column(name = "password_changed_at")
+    private LocalDateTime passwordChangedAt;
+
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
         name = "user_roles",

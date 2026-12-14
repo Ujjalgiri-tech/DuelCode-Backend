@@ -1,6 +1,11 @@
 package DuelCode_backend.service;
 
 import DuelCode_backend.Enum.AccountStatus;
+import DuelCode_backend.dto.AuthResponse;
+import DuelCode_backend.dto.FirstLoginChangePasswordRequest;
+import DuelCode_backend.dto.LoginRequest;
+import DuelCode_backend.dto.RegisterRequest;
+import DuelCode_backend.exception.InvalidRequestException;
 import DuelCode_backend.model.Role;
 import DuelCode_backend.model.User;
 import DuelCode_backend.repository.RoleRepository;
@@ -10,6 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
 
 import java.util.HashSet;
 import java.util.Optional;
@@ -27,9 +34,13 @@ class AuthServiceTest {
     @Mock JwtService jwtService;
     @Mock TokenBlacklistService tokenBlacklistService;
     @Mock org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+    @Mock EmailVerificationService emailVerificationService;
+    @Mock EmailService emailService;
 
     private AuthService service() {
-        return new AuthService(userRepository, roleRepository, jwtService, tokenBlacklistService, passwordEncoder);
+        return new AuthService(
+            userRepository, roleRepository, jwtService, tokenBlacklistService,
+            passwordEncoder, emailVerificationService, emailService);
     }
 
     private Role userRole() {
@@ -65,6 +76,7 @@ class AuthServiceTest {
         User existing = User.builder().id(5L).googleId("g").email("e@example.com").username("e")
             .roles(new HashSet<>(Set.of(userRole()))).accountStatus(AccountStatus.DEACTIVATED).build();
         when(userRepository.findByGoogleId("g")).thenReturn(Optional.of(existing));
+        when(userRepository.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
         when(userRepository.findByIdWithRoles(5L)).thenReturn(Optional.of(existing));
 
         User result = service().registerOrGetUser("g", "e@example.com", null, null);
@@ -127,5 +139,146 @@ class AuthServiceTest {
         when(userRepository.findByGoogleId("g")).thenReturn(Optional.empty());
         assertThrows(IllegalStateException.class, () -> service().registerOrGetUser("g", null, null, null));
     }
-}
 
+    @Test
+    void registerWithoutUsernameDerivesUniqueOneAndSendsOtp() {
+        RegisterRequest req = new RegisterRequest();
+        req.setFullName("Jane Doe");
+        req.setEmail("Jane@Example.com"); // normalized to lowercase by the service
+        req.setPassword("secret123");
+        // username intentionally omitted (email-only registration contract)
+
+        when(userRepository.existsByEmail("jane@example.com")).thenReturn(false);
+        when(userRepository.existsByUsername(anyString())).thenReturn(false);
+        when(roleRepository.findByName("ROLE_USER")).thenReturn(Optional.of(userRole()));
+        when(userRepository.save(any(User.class))).thenAnswer(i -> {
+            User u = i.getArgument(0);
+            u.setId(42L);
+            return u;
+        });
+        when(passwordEncoder.encode(anyString())).thenReturn("$2a$hashed");
+        when(emailVerificationService.generateOtp()).thenReturn("123456");
+
+        service().register(req);
+
+        verify(userRepository).save(argThat(u ->
+            u.getUsername() != null && u.getUsername().length() >= 3
+                && !u.isEmailVerified()
+                && u.getRoles().stream().anyMatch(r -> r.getName().equals("ROLE_USER"))));
+        verify(emailVerificationService).createOtpForUser(eq(42L), eq("jane@example.com"),
+            eq(DuelCode_backend.model.EmailVerification.Purpose.REGISTRATION), eq("$2a$hashed"), any());
+        verify(emailService).sendOtp(eq("jane@example.com"), eq("123456"), eq("registration"), any());
+    }
+
+    // ---------- must-change-password (admin bootstrap) flow ----------
+
+    private User mustChangeAdmin() {
+        return User.builder().id(1L).username("admin").fullName("Administrator")
+            .email("admin@gmail.com").password("$2a$adminhash")
+            .roles(new HashSet<>(Set.of(userRole())))
+            .accountStatus(AccountStatus.ACTIVE)
+            .emailVerified(true)
+            .mustChangePassword(true)
+            .build();
+    }
+
+    private FirstLoginChangePasswordRequest firstLoginRequest(String current, String next, String confirm) {
+        FirstLoginChangePasswordRequest req = new FirstLoginChangePasswordRequest();
+        req.setIdentifier("admin@gmail.com");
+        req.setCurrentPassword(current);
+        req.setNewPassword(next);
+        req.setConfirmNewPassword(confirm);
+        return req;
+    }
+
+    @Test
+    void passwordLoginBlockedUntilPasswordChanged() {
+        User admin = mustChangeAdmin();
+        when(userRepository.findByEmailOrUsername("admin@gmail.com", "admin@gmail.com"))
+            .thenReturn(Optional.of(admin));
+        when(passwordEncoder.matches("admin@123", "$2a$adminhash")).thenReturn(true);
+
+        LoginRequest login = new LoginRequest();
+        login.setIdentifier("admin@gmail.com");
+        login.setPassword("admin@123");
+
+        assertThrows(DisabledException.class, () -> service().login(login),
+            "mustChangePassword accounts must not receive a JWT from password login");
+        verify(jwtService, never()).generateToken(anyString(), anyList(), anyLong());
+    }
+
+    @Test
+    void otpLoginBlockedUntilPasswordChanged() {
+        when(emailVerificationService.verifyLoginOtp("admin@gmail.com", "123456"))
+            .thenReturn(mustChangeAdmin());
+
+        assertThrows(DisabledException.class,
+            () -> service().verifyLoginOtp("admin@gmail.com", "123456"),
+            "OTP login must not bypass the forced password rotation");
+        verify(jwtService, never()).generateToken(anyString(), anyList(), anyLong());
+    }
+
+    @Test
+    void firstLoginPasswordChangeRotatesPasswordAndIssuesJwt() {
+        User admin = mustChangeAdmin();
+        when(userRepository.findByEmailOrUsername("admin@gmail.com", "admin@gmail.com"))
+            .thenReturn(Optional.of(admin));
+        when(passwordEncoder.matches("admin@123", "$2a$adminhash")).thenReturn(true);
+        when(passwordEncoder.encode("brand-new-pass")).thenReturn("$2a$newhash");
+        when(userRepository.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
+        when(jwtService.generateToken(eq("admin@gmail.com"), anyList(), eq(1L))).thenReturn("fresh-jwt");
+        when(jwtService.getExpirationMs()).thenReturn(900000L);
+
+        AuthResponse res = service().changePasswordOnFirstLogin(
+            firstLoginRequest("admin@123", "brand-new-pass", "brand-new-pass"));
+
+        assertEquals("fresh-jwt", res.getToken());
+        assertFalse(admin.isMustChangePassword(), "flag must be cleared after rotation");
+        assertNotNull(admin.getPasswordChangedAt());
+        assertNotEquals("$2a$adminhash", admin.getPassword(), "password must be re-hashed");
+        verify(userRepository).save(argThat(u -> !u.isMustChangePassword()));
+    }
+
+    @Test
+    void firstLoginPasswordChangeRejectsWrongCurrentPassword() {
+        User admin = mustChangeAdmin();
+        when(userRepository.findByEmailOrUsername("admin@gmail.com", "admin@gmail.com"))
+            .thenReturn(Optional.of(admin));
+        when(passwordEncoder.matches("wrong-password", "$2a$adminhash")).thenReturn(false);
+
+        assertThrows(BadCredentialsException.class, () -> service().changePasswordOnFirstLogin(
+            firstLoginRequest("wrong-password", "brand-new-pass", "brand-new-pass")),
+            "rotation must require the current password");
+        verify(userRepository, never()).save(any(User.class));
+        assertTrue(admin.isMustChangePassword(), "flag must stay set on failure");
+    }
+
+    @Test
+    void firstLoginPasswordChangeRejectedWhenNotRequired() {
+        User user = User.builder().id(2L).username("u").email("u@example.com")
+            .password("$2a$hash").roles(new HashSet<>(Set.of(userRole())))
+            .accountStatus(AccountStatus.ACTIVE).emailVerified(true).mustChangePassword(false).build();
+        when(userRepository.findByEmailOrUsername("u@example.com", "u@example.com"))
+            .thenReturn(Optional.of(user));
+
+        FirstLoginChangePasswordRequest req = new FirstLoginChangePasswordRequest();
+        req.setIdentifier("u@example.com");
+        req.setCurrentPassword("whatever");
+        req.setNewPassword("brand-new-pass");
+        req.setConfirmNewPassword("brand-new-pass");
+
+        assertThrows(InvalidRequestException.class,
+            () -> service().changePasswordOnFirstLogin(req),
+            "accounts that do not need rotation must not use this endpoint");
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void firstLoginPasswordChangeRejectsMismatchedConfirmation() {
+        assertThrows(InvalidRequestException.class,
+            () -> service().changePasswordOnFirstLogin(
+                firstLoginRequest("admin@123", "brand-new-pass", "different-pass")),
+            "mismatched confirmation must fail before any lookup");
+        verify(userRepository, never()).findByEmailOrUsername(anyString(), anyString());
+    }
+}

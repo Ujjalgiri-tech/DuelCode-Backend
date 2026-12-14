@@ -1,18 +1,26 @@
 package DuelCode_backend.controller;
 
 import DuelCode_backend.common.ApiResponse;
+import DuelCode_backend.dto.AuthResponse;
+import DuelCode_backend.dto.ChangePasswordRequest;
+import DuelCode_backend.dto.FirstLoginChangePasswordRequest;
+import DuelCode_backend.dto.LoginRequest;
+import DuelCode_backend.dto.OtpLoginRequest;
+import DuelCode_backend.dto.OtpVerifyRequest;
+import DuelCode_backend.dto.RegisterRequest;
+import DuelCode_backend.dto.RefreshTokenRequest;
+import DuelCode_backend.dto.ResendOtpRequest;
 import DuelCode_backend.dto.UserDTO;
 import DuelCode_backend.exception.ResourceNotFoundException;
 import DuelCode_backend.model.User;
 import DuelCode_backend.repository.UserRepository;
 import DuelCode_backend.service.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 @RequestMapping("/api/auth")
 @RestController
@@ -29,26 +37,100 @@ public class AuthController {
         return ApiResponse.success();
     }
 
-    /** Register a new local user with email + password. Returns issued JWT. */
+    /**
+     * Register a new local user with email + password.
+     * Creates an unverified account and sends an OTP. No JWT is returned;
+     * the user must verify the OTP via /api/auth/verify-email before logging in.
+     */
     @PostMapping("/register")
-    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CREATED)
-    public ApiResponse<DuelCode_backend.dto.AuthResponse> register(@jakarta.validation.Valid @org.springframework.web.bind.annotation.RequestBody DuelCode_backend.dto.RegisterRequest request) {
-        return ApiResponse.success(org.springframework.http.HttpStatus.CREATED.value(),
-            authService.register(request), "Registration successful");
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<Void> register(@Valid @RequestBody RegisterRequest request) {
+        authService.register(request);
+        return ApiResponse.success(HttpStatus.CREATED.value(), null,
+            "Registration successful. An OTP has been sent to your email. Please verify to activate your account.");
     }
 
-    /** Login with email-or-username + password. Returns issued JWT. */
+    /**
+     * Complete OTP-based registration. Verifies the OTP, marks the email verified,
+     * activates the account, and issues a JWT.
+     */
+    @PostMapping("/verify-email")
+    public ApiResponse<AuthResponse> verifyEmail(@Valid @RequestBody OtpVerifyRequest request) {
+        AuthResponse response = authService.completeRegistrationOtp(request);
+        return ApiResponse.success(HttpStatus.OK.value(), response, "Email verified. Account activated and logged in.");
+    }
+
+    /** Resend an OTP for registration or login (respects cooldown). */
+    @PostMapping("/resend-otp")
+    public ApiResponse<Void> resendOtp(@Valid @RequestBody ResendOtpRequest request) {
+        authService.resendOtp(request.getEmail(), request.getPurpose());
+        return ApiResponse.success(HttpStatus.OK.value(), null, "OTP resent. Please check your email.");
+    }
+
+    /** Login with email-or-username + password. Requires email-verified, active account. */
     @PostMapping("/login")
-    public ApiResponse<DuelCode_backend.dto.AuthResponse> login(@jakarta.validation.Valid @org.springframework.web.bind.annotation.RequestBody DuelCode_backend.dto.LoginRequest request) {
+    public ApiResponse<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
         return ApiResponse.success(authService.login(request));
+    }
+
+    /**
+     * Step 1 of email OTP login: sends an OTP to the user's registered email.
+     * The account must exist, be active, and be email-verified.
+     */
+    @PostMapping("/request-login-otp")
+    public ApiResponse<Void> requestLoginOtp(@Valid @RequestBody OtpLoginRequest request) {
+        authService.requestLoginOtp(request.getEmail());
+        return ApiResponse.success(HttpStatus.OK.value(), null, "An OTP has been sent to your email.");
+    }
+
+    /**
+     * Step 2 of email OTP login: verifies the OTP and returns a JWT.
+     * Consumes the OTP record.
+     */
+    @PostMapping("/verify-login-otp")
+    public ApiResponse<AuthResponse> verifyLoginOtp(@Valid @RequestBody OtpVerifyRequest request) {
+        AuthResponse response = authService.verifyLoginOtp(request.getEmail(), request.getOtp());
+        return ApiResponse.success(HttpStatus.OK.value(), response, "OTP verified. Logged in.");
+    }
+
+    /** Refresh an access token. */
+    @PostMapping("/refresh")
+    public ApiResponse<AuthResponse> refresh(@Valid @RequestBody RefreshTokenRequest request) {
+        AuthResponse response = authService.refresh(request.getRefreshToken());
+        return ApiResponse.success(HttpStatus.OK.value(), response, "Token refreshed.");
+    }
+
+    /** Change the authenticated user's password. Requires current password. */
+    @PostMapping("/change-password")
+    public ApiResponse<AuthResponse> changePassword(Authentication authentication,
+                                                    @Valid @RequestBody ChangePasswordRequest request) {
+        String email = authentication.getName();
+        if (email == null || email.isBlank()) {
+            throw new ResourceNotFoundException("User not found");
+        }
+        AuthResponse response = authService.changePassword(email, request);
+        return ApiResponse.success(HttpStatus.OK.value(), response, "Password changed successfully.");
+    }
+
+    /**
+     * First-login password change for accounts flagged mustChangePassword
+     * (e.g. the dev admin bootstrap account). Public by design: those accounts
+     * cannot obtain a JWT until the password is rotated, so the current
+     * password is verified here instead of a bearer token.
+     */
+    @PostMapping("/change-password-on-first-login")
+    public ApiResponse<AuthResponse> changePasswordOnFirstLogin(
+            @Valid @RequestBody FirstLoginChangePasswordRequest request) {
+        AuthResponse response = authService.changePasswordOnFirstLogin(request);
+        return ApiResponse.success(HttpStatus.OK.value(), response, "Password changed successfully.");
     }
 
     /** Returns the currently authenticated user's non-sensitive profile. */
     @GetMapping("/me")
     public ApiResponse<UserDTO> me(Authentication authentication) {
-        String email = authentication.getName();
-        User user = userRepository.findByEmailWithRoles(email)
-            .orElseThrow(() -> new ResourceNotFoundException("User not found with email: " + email));
+        String userEmail = authentication.getName();
+        User user = userRepository.findByEmailWithRoles(userEmail)
+            .orElseThrow(() -> new ResourceNotFoundException("User not found with email: " + userEmail));
         return ApiResponse.success(UserDTO.from(user));
     }
 

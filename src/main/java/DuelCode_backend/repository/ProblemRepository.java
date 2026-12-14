@@ -35,4 +35,6 @@ public interface ProblemRepository extends JpaRepository<Problem, Long>, JpaSpec
     long countByModuleId(Long moduleId);
 
     List<Problem> findByModuleId(Long moduleId);
+
+    List<Problem> findByActiveTrue();
 }

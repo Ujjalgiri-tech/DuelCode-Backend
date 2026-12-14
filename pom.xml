@@ -61,6 +61,12 @@
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
 
+        <!-- Spring Mail (OTP delivery via SMTP; dev logging fallback when unconfigured) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+
         <!-- MySQL 8.x Driver -->
         <dependency>
             <groupId>com.mysql</groupId>
