@@ -56,11 +56,18 @@ public class SecurityConfig {
             .cors(Customizer.withDefaults())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                // Authentication
+                // Authentication (public)
                 .requestMatchers(HttpMethod.POST, "/api/auth/logout").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/register").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/verify-email").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/resend-otp").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/request-login-otp").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/verify-login-otp").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/refresh").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/change-password-on-first-login").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/auth/change-password").authenticated()
                 // Current user profile
                 .requestMatchers(HttpMethod.GET, "/api/users/me").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/users/me").authenticated()
@@ -105,6 +112,10 @@ public class SecurityConfig {
                 .requestMatchers("/api/admin/**").hasRole(ROLE_ADMIN)
                 // Leaderboard: authenticated
                 .requestMatchers("/api/leaderboard/**").authenticated()
+                // Adaptive learning: authenticated (ownership in service); admin overview admin-only
+                .requestMatchers(HttpMethod.GET, "/api/learning/admin/**").hasRole(ROLE_ADMIN)
+                .requestMatchers("/api/learning/**").authenticated()
+                .requestMatchers("/api/recommendations/**").authenticated()
                 .anyRequest().authenticated()
             )
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)

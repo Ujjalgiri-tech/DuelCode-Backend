@@ -1,0 +1,23 @@
+package DuelCode_backend.dto;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
+/**
+ * Request to verify a 6-digit OTP.
+ */
+public class OtpVerifyRequest {
+
+    @NotBlank(message = "Email is required")
+    @Size(max = 255)
+    private String email;
+
+    @NotBlank(message = "OTP is required")
+    @Size(min = 6, max = 6, message = "OTP must be 6 digits")
+    private String otp;
+
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
+    public String getOtp() { return otp; }
+    public void setOtp(String otp) { this.otp = otp; }
+}

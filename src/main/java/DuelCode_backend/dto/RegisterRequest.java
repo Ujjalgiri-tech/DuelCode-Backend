@@ -14,7 +14,10 @@ public class RegisterRequest {
     @Size(max = 200, message = "Full name must not exceed 200 characters")
     private String fullName;
 
-    @NotBlank(message = "Username is required")
+    /**
+     * Optional. When omitted, a unique username is derived from the email
+     * (same behavior as Google sign-in). Role is NEVER taken from input.
+     */
     @Size(min = 3, max = 100, message = "Username must be between 3 and 100 characters")
     private String username;
 

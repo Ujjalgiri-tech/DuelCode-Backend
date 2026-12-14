@@ -39,17 +39,20 @@ public class SubmissionProcessor {
     private final SubmissionResultRepository submissionResultRepository;
     private final Judge0Service judge0Service;
     private final LanguageService languageService;
+    private final AdaptiveLearningService adaptiveLearningService;
 
     public SubmissionProcessor(SubmissionRepository submissionRepository,
                                TestCaseRepository testCaseRepository,
                                SubmissionResultRepository submissionResultRepository,
                                Judge0Service judge0Service,
-                               LanguageService languageService) {
+                               LanguageService languageService,
+                               AdaptiveLearningService adaptiveLearningService) {
         this.submissionRepository = submissionRepository;
         this.testCaseRepository = testCaseRepository;
         this.submissionResultRepository = submissionResultRepository;
         this.judge0Service = judge0Service;
         this.languageService = languageService;
+        this.adaptiveLearningService = adaptiveLearningService;
     }
 
     @Async("submissionExecutor")
@@ -65,6 +68,13 @@ public class SubmissionProcessor {
 
             applyEvaluation(submission, judge0Service, testCaseRepository, languageService, submissionResultRepository);
             submissionRepository.save(submission);
+            // Feed the REAL Judge0 result into the adaptive learning engine.
+            // Failure here must never invalidate the evaluation result.
+            try {
+                adaptiveLearningService.recordSubmission(submission);
+            } catch (Exception e) {
+                log.warn("Adaptive learning update failed for submission {}: {}", submissionId, e.getMessage());
+            }
         } catch (Judge0Exception | CodeExecutionException e) {
             log.warn("Submission {} evaluation failed: {}", submissionId, e.getMessage());
             submission.setVerdict(Verdict.INTERNAL_ERROR);
