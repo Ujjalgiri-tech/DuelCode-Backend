@@ -1,8 +1,6 @@
 package DuelCode_backend.Enum;
 
-/**
- * Final verdict for a code submission. Mirrors the outcomes surfaced to users.
- */
+/** Final verdict for a code execution evaluation. */
 public enum Verdict {
     ACCEPTED,
     WRONG_ANSWER,
@@ -10,6 +8,6 @@ public enum Verdict {
     MEMORY_LIMIT_EXCEEDED,
     RUNTIME_ERROR,
     COMPILATION_ERROR,
-    PENDING,
-    INTERNAL_ERROR
+    PRESENTATION_ERROR,
+    PENDING,INTERNAL_ERROR
 }

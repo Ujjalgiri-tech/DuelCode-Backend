@@ -58,11 +58,7 @@ public class SubmissionService {
         return SubmissionDTO.from(saved, true);
     }
 
-    /**
-     * Submit a solution and return the FINAL verdict synchronously (POST /api/code/submit).
-     * Validates question + language; loads visible+hidden test cases; executes each
-     * via Judge0; stores submission history + per-test results; never returns hidden data.
-     */
+
     @Transactional
     public SubmissionDTO submitSolution(String userEmail, SubmitSolutionRequest request) {
         if (request == null) throw new InvalidRequestException("Request body is required");
