@@ -1,12 +1,12 @@
 HELP.md
 .target/
-target/
-.mvn/wrapper/maven-wrapper.jar
+target/.mvn/wrapper/maven-wrapper.jar
 
 ### Local environment (never commit) ###
 .env
 .env.*
-!.env.example
+!.env-example
+application.yml
 application-local.yml
 application-local.yaml
 application-dev-local.yml
@@ -30,7 +30,7 @@ application-dev-local.yml
 
 ### NetBeans ###
 /nbproject/private/
-/nbbuild/
+/nbbuild//
 /dist/
 /nbdist/
 /.nb-gradle/
