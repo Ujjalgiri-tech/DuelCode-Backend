@@ -1,6 +1,9 @@
 package DuelCode_backend.model;
 
-import DuelCode_backend.Enum.*;
+import DuelCode_backend.Enum.Verdict;
+import DuelCode_backend.Enum.Difficulty;
+import DuelCode_backend.Enum.ExecutionStatus;
+import DuelCode_backend.Enum.LearningLevel;
 
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;

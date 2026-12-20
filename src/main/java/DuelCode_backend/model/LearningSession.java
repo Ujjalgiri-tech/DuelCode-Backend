@@ -9,6 +9,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * A guided learning session: either the one-time INITIAL_ASSESSMENT that
@@ -48,6 +49,9 @@ public class LearningSession {
     private LocalDateTime startedAt;
 
     private LocalDateTime completedAt;
+
+    @OneToMany(mappedBy = "session", fetch = FetchType.LAZY, cascade = {CascadeType.PERSIST, CascadeType.MERGE}, orphanRemoval = true)
+    private List<LearningAttempt> learningAttempts;
 
     @PrePersist
     protected void onCreate() {

@@ -87,7 +87,7 @@ public class AdaptiveLearningService {
         return s.getExecutionTime() / limit;
     }
 
-    private List<Submission> userSubmissions(Long userId) {
+    public List<Submission> userSubmissions(Long userId) {
         return submissionRepository.findByUserId(userId).stream()
             .sorted(Comparator.comparing(Submission::getSubmittedAt,
                 Comparator.nullsFirst(LocalDateTime::compareTo)))
