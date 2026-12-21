@@ -28,7 +28,7 @@ public class OAuth2AuthenticationFailureHandler implements AuthenticationFailure
                                         HttpServletResponse response,
                                         AuthenticationException exception) throws IOException {
         // Do not leak detailed provider errors/secrets; keep a short generic code.
-        String error = URLEncoder.encode("oauth2_authentication_failed", StandardCharsets.UTF_8);
+        String error = "oauth2_auth_failed";
         String separator = failureRedirect.contains("?") ? "&" : "?";
         response.sendRedirect(failureRedirect + separator + "error=" + error);
     }

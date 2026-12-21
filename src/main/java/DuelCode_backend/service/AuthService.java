@@ -15,6 +15,7 @@ import DuelCode_backend.model.User;
 import DuelCode_backend.repository.RoleRepository;
 import DuelCode_backend.repository.UserRepository;
 import DuelCode_backend.security.JwtService;
+import DuelCode_backend.security.SecurityContextProvider;
 import jakarta.validation.ConstraintViolationException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -56,6 +57,8 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final EmailVerificationService emailVerificationService;
     private final EmailService emailService;
+
+    private final SecurityContextProvider securityContextProvider;
 
     @Value("${admin.bootstrap.enabled:true}")
     private boolean adminBootstrapEnabled;

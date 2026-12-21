@@ -45,6 +45,10 @@ public class OAuth2AuthenticationSuccessHandler implements AuthenticationSuccess
         }
 
         OAuth2User oAuth2User = oauthToken.getPrincipal();
+        if (oAuth2User == null) {
+            response.sendRedirect(appendError(failureRedirect, "oauth2_user_null"));
+            return;
+        }
 
         String email = oAuth2User.getAttribute("email");
         String name = oAuth2User.getAttribute("name");
@@ -54,6 +58,8 @@ public class OAuth2AuthenticationSuccessHandler implements AuthenticationSuccess
             googleId = oAuth2User.getAttribute("id");
         }
 
+        // Validate required fields - throw OAuth2AuthenticationException
+        // so GlobalExceptionHandler can handle it with proper error response
         if (email == null || email.isBlank()) {
             throw new OAuth2AuthenticationException("Google account did not return an email address");
         }

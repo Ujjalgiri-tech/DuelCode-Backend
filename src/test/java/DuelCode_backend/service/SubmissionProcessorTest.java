@@ -7,6 +7,7 @@ import DuelCode_backend.Enum.*;
 import DuelCode_backend.repository.SubmissionRepository;
 import DuelCode_backend.repository.SubmissionResultRepository;
 import DuelCode_backend.repository.TestCaseRepository;
+import DuelCode_backend.service.AdaptiveLearningService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -27,10 +28,11 @@ class SubmissionProcessorTest {
     @Mock SubmissionResultRepository submissionResultRepository;
     @Mock Judge0Service judge0Service;
     @Mock LanguageService languageService;
+    @Mock AdaptiveLearningService adaptiveLearningService;
 
     private SubmissionProcessor processor() {
         return new SubmissionProcessor(submissionRepository, testCaseRepository, submissionResultRepository,
-            judge0Service, languageService);
+            judge0Service, languageService, adaptiveLearningService);
     }
 
     private Submission pending() {
