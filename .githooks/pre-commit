@@ -1,0 +1,55 @@
+#!/bin/sh
+# DuelCode local pre-commit secret scan.
+# Scans staged changes only, never prints secret values, and blocks the commit
+# when Gitleaks (preferred) or the Python fallback scanner finds a secret.
+set -u
+
+ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+cd "$ROOT" || exit 0
+
+GITLEAKS_BIN="${GITLEAKS_BIN:-}"
+if [ -z "$GITLEAKS_BIN" ]; then
+  if command -v gitleaks >/dev/null 2>&1; then
+    GITLEAKS_BIN=$(command -v gitleaks)
+  elif [ -f "$HOME/AppData/Local/gitleaks/gitleaks.exe" ]; then
+    GITLEAKS_BIN="$HOME/AppData/Local/gitleaks/gitleaks.exe"
+  elif [ -f "$HOME/.local/bin/gitleaks" ]; then
+    GITLEAKS_BIN="$HOME/.local/bin/gitleaks"
+  fi
+fi
+
+if [ -n "$GITLEAKS_BIN" ] && [ -x "$GITLEAKS_BIN" ]; then
+  echo "Secret scan: running Gitleaks on staged changes (values hidden)..."
+  "$GITLEAKS_BIN" git --staged --redact --no-banner --config "$ROOT/.gitleaks.toml" "$ROOT" >/tmp/duelcode_gitleaks_precommit.log 2>&1
+  STATUS=$?
+  if [ "$STATUS" -ne 0 ]; then
+    echo "Commit blocked: Gitleaks detected a secret or could not scan staged changes."
+    echo "Findings (redacted):"
+    grep -E 'RuleID|File|Line|leaks found|Finding' /tmp/duelcode_gitleaks_precommit.log | head -30
+    echo "Move real values to DuelCode_Backend/.env, use environment placeholders, then commit again."
+    exit 1
+  fi
+  echo "Secret scan: no secrets found in staged changes."
+  exit 0
+fi
+
+PYTHON_BIN=""
+for candidate in python python3 py; do
+  if command -v "$candidate" >/dev/null 2>&1; then
+    PYTHON_BIN="$candidate"
+    break
+  fi
+done
+if [ -z "$PYTHON_BIN" ]; then
+  echo "Commit blocked: neither Gitleaks nor Python is available for the secret scan."
+  echo "Install Gitleaks (winget install Gitleaks.Gitleaks) or Python, then retry."
+  exit 1
+fi
+
+echo "Secret scan: Gitleaks not found; running Python fallback scanner on staged changes..."
+if "$PYTHON_BIN" "$ROOT/.githooks/scan_staged.py"; then
+  echo "Secret scan: no secrets found in staged changes."
+  exit 0
+fi
+echo "Commit blocked: possible secret detected. Real values belong only in DuelCode_Backend/.env."
+exit 1

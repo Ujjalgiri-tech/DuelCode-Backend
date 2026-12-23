@@ -3,13 +3,30 @@ HELP.md
 target/
 .mvn/wrapper/maven-wrapper.jar
 
-### Local environment (never commit) ###
+### Local environment and secrets (never commit) ###
 .env
 .env.*
 !.env.example
 application-local.yml
 application-local.yaml
 application-dev-local.yml
+application-*.local.yml
+application-*.local.yaml
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+secrets/
+.aws/
+.npmrc
+.pypirc
+credentials*.json
+service-account*.json
+*.secret
 !**/src/main/**/target/
 !**/src/test/**/target/
 

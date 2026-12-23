@@ -1,0 +1,46 @@
+# DuelCode secret scanning configuration.
+# Used by the local pre-commit hook and the GitHub Actions workflow.
+# Findings are always reported redacted; secret values are never printed.
+
+title = "DuelCode secret scanning"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "duelcode-google-oauth-client-secret"
+description = "Google OAuth client secret (GOCSPX-...)"
+regex = '''GOCSPX-[A-Za-z0-9_-]{20,}'''
+keywords = ["gocspx-"]
+tags = ["secret", "google", "oauth"]
+
+[[rules]]
+id = "duelcode-google-oauth-client-id"
+description = "Hardcoded Google OAuth client ID"
+regex = '''[0-9]{6,}-[a-z0-9]{20,}\.apps\.googleusercontent\.com'''
+keywords = ["apps.googleusercontent.com"]
+tags = ["google", "oauth"]
+
+[[rules]]
+id = "duelcode-hardcoded-config-credential"
+description = "Hardcoded credential in a tracked configuration file"
+path = '''(?i)^.*(application[^/]*\.(properties|ya?ml)|[^/]+\.(properties|ya?ml|conf|cfg|ini)|[^/]*\.env)$'''
+regex = '''(?i)(?:client[_-]?secret|jwt[_.-]?secret|datasource[_.-]?password|db[_.-]?password|mail[_.-]?password|smtp[_.-]?password|admin[_.-]?bootstrap[_.-]?password|api[_-]?key|auth[_-]?token|secret[_-]?key)\s*[:=]\s*["']?([A-Za-z0-9_./+=-]{12,})["']?'''
+secretGroup = 1
+keywords = ["client-secret", "client_secret", "jwt_secret", "jwt.secret", "password", "api_key", "api-key", "auth-token", "secret"]
+tags = ["secret", "config"]
+
+[[allowlists]]
+description = "Templates, documentation and test fixtures"
+paths = [
+  '''(?i)(^|/)\.env\.example$''',
+  '''(?i)(^|/)application[^/]*\.example$''',
+  '''(?i)(^|/)README\.md$''',
+  '''(?i)(^|/)SECURITY\.md$''',
+  '''(?i)(^|/)docs/''',
+  '''(?i)^src/test/''',
+]
+regexes = [
+  '''(?i)\$\{[^}]+\}''',
+  '''(?i)(your[_-]|replace[-_]|change[_-]?me|example|placeholder|dummy|sample|fake)''',
+]
