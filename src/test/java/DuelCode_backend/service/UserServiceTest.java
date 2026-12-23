@@ -57,7 +57,7 @@ class UserServiceTest {
     void updateProfile() {
         User u = user(1, "e@e.com", "old");
         when(userRepository.findByEmailWithRoles("e@e.com")).thenReturn(Optional.of(u));
-        when(userRepository.existsByUsername("newname")).thenReturn(false);
+        when(userRepository.existsByUsernameIgnoreCase("newname")).thenReturn(false);
         when(userRepository.save(any())).thenAnswer(i -> i.getArgument(0));
 
         var dto = service().updateProfile("e@e.com", UserUpdateDTO.builder()
@@ -71,7 +71,7 @@ class UserServiceTest {
     void updateProfileRejectsTakenUsername() {
         User u = user(1, "e@e.com", "old");
         when(userRepository.findByEmailWithRoles("e@e.com")).thenReturn(Optional.of(u));
-        when(userRepository.existsByUsername("taken")).thenReturn(true);
+        when(userRepository.existsByUsernameIgnoreCase("taken")).thenReturn(true);
         assertThrows(InvalidRequestException.class, () -> service().updateProfile("e@e.com",
             UserUpdateDTO.builder().username("taken").build()));
     }

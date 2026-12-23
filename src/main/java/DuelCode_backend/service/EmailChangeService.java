@@ -10,9 +10,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Locale;
-import java.util.regex.Pattern;
-
 /**
  * Authenticated account email-change flow. A code is sent to the NEW address
  * and the email is updated only after that code is verified.
@@ -23,12 +20,11 @@ import java.util.regex.Pattern;
 @Transactional(noRollbackFor = InvalidRequestException.class)
 public class EmailChangeService {
 
-    private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
-
     private final UserRepository userRepository;
     private final EmailVerificationService emailVerificationService;
     private final EmailService emailService;
     private final AuthService authService;
+    private final EmailValidationService emailValidationService;
 
     public void requestEmailChange(String currentEmail, String newEmail) {
         User user = currentUser(currentEmail);
@@ -63,11 +59,11 @@ public class EmailChangeService {
         if (newEmail == null || newEmail.isBlank()) {
             throw new InvalidRequestException("New email is required");
         }
-        String normalized = newEmail.trim().toLowerCase(Locale.ROOT);
-        if (normalized.length() > 255 || !EMAIL_PATTERN.matcher(normalized).matches()) {
-            throw new InvalidRequestException("Enter a valid email address");
+        String normalized = emailValidationService.validateForEmailChange(newEmail);
+        if (normalized.length() > 255) {
+            throw new InvalidRequestException("Email must not exceed 255 characters");
         }
-        if (normalized.equals(user.getEmail())) {
+        if (normalized.equalsIgnoreCase(user.getEmail())) {
             throw new InvalidRequestException("New email must be different from your current email");
         }
         userRepository.findByEmail(normalized).ifPresent(existing -> {

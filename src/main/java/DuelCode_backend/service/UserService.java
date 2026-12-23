@@ -7,6 +7,7 @@ import DuelCode_backend.exception.ResourceNotFoundException;
 import DuelCode_backend.Enum.AccountStatus;
 import DuelCode_backend.model.User;
 import DuelCode_backend.repository.UserRepository;
+import DuelCode_backend.validation.UsernamePolicy;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -43,9 +44,13 @@ public class UserService {
         User user = userRepository.findByEmailWithRoles(email)
             .orElseThrow(() -> new ResourceNotFoundException("User not found with email: " + email));
 
-        if (dto.getUsername() != null && !dto.getUsername().isBlank()) {
+        if (dto.getUsername() != null) {
             String newUsername = dto.getUsername().trim();
-            if (!newUsername.equals(user.getUsername()) && userRepository.existsByUsername(newUsername)) {
+            if (!UsernamePolicy.isValidUsername(newUsername)) {
+                throw new InvalidRequestException(UsernamePolicy.USERNAME_MESSAGE);
+            }
+            if (!newUsername.equalsIgnoreCase(user.getUsername())
+                    && userRepository.existsByUsernameIgnoreCase(newUsername)) {
                 throw new InvalidRequestException("Username already taken: " + newUsername);
             }
             user.setUsername(newUsername);
@@ -54,6 +59,9 @@ public class UserService {
             String fullName = dto.getFullName().trim();
             if (fullName.isEmpty()) {
                 throw new InvalidRequestException("Full name cannot be empty");
+            }
+            if (!UsernamePolicy.isValidFullName(fullName)) {
+                throw new InvalidRequestException(UsernamePolicy.FULL_NAME_MESSAGE);
             }
             user.setFullName(fullName);
         }

@@ -43,7 +43,7 @@ class EmailOtpRegistrationIntegrationTest {
         RegisterRequest req = new RegisterRequest();
         req.setFullName("OTP Integration User");
         req.setEmail(email);
-        req.setPassword("Secret123");
+        req.setPassword("Secret@123");
         // username intentionally omitted -> must be auto-derived
         return req;
     }
@@ -85,7 +85,7 @@ class EmailOtpRegistrationIntegrationTest {
 
         // 2. Password login is blocked until the email is verified
         assertThrows(DisabledException.class,
-            () -> authService.login(loginRequest(email, "Secret123")));
+            () -> authService.login(loginRequest(email, "Secret@123")));
 
         // 3. Wrong OTP is rejected and the attempt is counted
         String wrongOtp = "000000".equals(otp) ? "111111" : "000000";
@@ -112,7 +112,7 @@ class EmailOtpRegistrationIntegrationTest {
             "ROLE_USER must survive OTP verification (no transient Role)");
 
         // 6. Password login works after verification
-        AuthResponse login = authService.login(loginRequest(email, "Secret123"));
+        AuthResponse login = authService.login(loginRequest(email, "Secret@123"));
         assertNotNull(login.getToken());
 
         // 7. Duplicate registration is rejected

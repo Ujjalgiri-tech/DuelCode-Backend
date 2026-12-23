@@ -38,11 +38,12 @@ class AuthServiceTest {
     @Mock EmailVerificationService emailVerificationService;
     @Mock EmailService emailService;
     @Mock SecurityContextProvider securityContextProvider;
+    @Mock EmailValidationService emailValidationService;
 
     private AuthService service() {
         return new AuthService(
             userRepository, roleRepository, jwtService, tokenBlacklistService,
-            passwordEncoder, emailVerificationService, emailService, securityContextProvider);
+            passwordEncoder, emailVerificationService, emailService, securityContextProvider, emailValidationService);
     }
 
     private Role userRole() {
@@ -54,7 +55,7 @@ class AuthServiceTest {
         when(userRepository.findByGoogleId("google-123")).thenReturn(Optional.empty());
         when(userRepository.findByEmail("new@example.com")).thenReturn(Optional.empty());
         when(roleRepository.findByName("ROLE_USER")).thenReturn(Optional.of(userRole()));
-        when(userRepository.existsByUsername(anyString())).thenReturn(false);
+        when(userRepository.existsByUsernameIgnoreCase(anyString())).thenReturn(false);
 
         User saved = User.builder().id(10L).googleId("google-123").email("new@example.com")
             .username("new").roles(new HashSet<>(Set.of(userRole()))).accountStatus(AccountStatus.ACTIVE).build();
@@ -147,11 +148,12 @@ class AuthServiceTest {
         RegisterRequest req = new RegisterRequest();
         req.setFullName("Jane Doe");
         req.setEmail("Jane@Example.com"); // normalized to lowercase by the service
-        req.setPassword("secret123");
+        req.setPassword("Secret@123");
         // username intentionally omitted (email-only registration contract)
 
+        when(emailValidationService.validateForRegistration("Jane@Example.com")).thenReturn("jane@example.com");
         when(userRepository.existsByEmail("jane@example.com")).thenReturn(false);
-        when(userRepository.existsByUsername(anyString())).thenReturn(false);
+        when(userRepository.existsByUsernameIgnoreCase(anyString())).thenReturn(false);
         when(roleRepository.findByName("ROLE_USER")).thenReturn(Optional.of(userRole()));
         when(userRepository.save(any(User.class))).thenAnswer(i -> {
             User u = i.getArgument(0);
@@ -164,7 +166,7 @@ class AuthServiceTest {
         service().register(req);
 
         verify(userRepository).save(argThat(u ->
-            u.getUsername() != null && u.getUsername().length() >= 3
+            u.getUsername() != null && u.getUsername().matches("^[A-Za-z]{1,10}$")
                 && !u.isEmailVerified()
                 && u.getRoles().stream().anyMatch(r -> r.getName().equals("ROLE_USER"))));
         verify(emailVerificationService).createOtpForUser(eq(42L), eq("jane@example.com"),
@@ -226,13 +228,13 @@ class AuthServiceTest {
         when(userRepository.findByEmailOrUsername("admin@gmail.com", "admin@gmail.com"))
             .thenReturn(Optional.of(admin));
         when(passwordEncoder.matches("admin@123", "$2a$adminhash")).thenReturn(true);
-        when(passwordEncoder.encode("brand-new-pass")).thenReturn("$2a$newhash");
+        when(passwordEncoder.encode("BrandNew@1")).thenReturn("$2a$newhash");
         when(userRepository.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
         when(jwtService.generateToken(eq("admin@gmail.com"), anyList(), eq(1L))).thenReturn("fresh-jwt");
         when(jwtService.getExpirationMs()).thenReturn(900000L);
 
         AuthResponse res = service().changePasswordOnFirstLogin(
-            firstLoginRequest("admin@123", "brand-new-pass", "brand-new-pass"));
+            firstLoginRequest("admin@123", "BrandNew@1", "BrandNew@1"));
 
         assertEquals("fresh-jwt", res.getToken());
         assertFalse(admin.isMustChangePassword(), "flag must be cleared after rotation");
@@ -249,7 +251,7 @@ class AuthServiceTest {
         when(passwordEncoder.matches("wrong-password", "$2a$adminhash")).thenReturn(false);
 
         assertThrows(BadCredentialsException.class, () -> service().changePasswordOnFirstLogin(
-            firstLoginRequest("wrong-password", "brand-new-pass", "brand-new-pass")),
+            firstLoginRequest("wrong-password", "BrandNew@1", "BrandNew@1")),
             "rotation must require the current password");
         verify(userRepository, never()).save(any(User.class));
         assertTrue(admin.isMustChangePassword(), "flag must stay set on failure");
@@ -266,8 +268,8 @@ class AuthServiceTest {
         FirstLoginChangePasswordRequest req = new FirstLoginChangePasswordRequest();
         req.setIdentifier("u@example.com");
         req.setCurrentPassword("whatever");
-        req.setNewPassword("brand-new-pass");
-        req.setConfirmNewPassword("brand-new-pass");
+        req.setNewPassword("BrandNew@1");
+        req.setConfirmNewPassword("BrandNew@1");
 
         assertThrows(InvalidRequestException.class,
             () -> service().changePasswordOnFirstLogin(req),
@@ -279,7 +281,7 @@ class AuthServiceTest {
     void firstLoginPasswordChangeRejectsMismatchedConfirmation() {
         assertThrows(InvalidRequestException.class,
             () -> service().changePasswordOnFirstLogin(
-                firstLoginRequest("admin@123", "brand-new-pass", "different-pass")),
+                firstLoginRequest("admin@123", "BrandNew@1", "Different@1")),
             "mismatched confirmation must fail before any lookup");
         verify(userRepository, never()).findByEmailOrUsername(anyString(), anyString());
     }

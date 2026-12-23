@@ -1,7 +1,10 @@
 package DuelCode_backend.dto;
 
+import DuelCode_backend.validation.PasswordPolicy;
+import DuelCode_backend.validation.UsernamePolicy;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -12,13 +15,14 @@ public class RegisterRequest {
 
     @NotBlank(message = "Full name is required")
     @Size(max = 200, message = "Full name must not exceed 200 characters")
+    @Pattern(regexp = UsernamePolicy.FULL_NAME_REGEX, message = UsernamePolicy.FULL_NAME_MESSAGE)
     private String fullName;
 
     /**
-     * Optional. When omitted, a unique username is derived from the email
-     * (same behavior as Google sign-in). Role is NEVER taken from input.
+     * Optional. When omitted, a unique letters-only username (1-10 chars) is
+     * derived from the email. Role is NEVER taken from input.
      */
-    @Size(min = 3, max = 100, message = "Username must be between 3 and 100 characters")
+    @Pattern(regexp = "^$|" + UsernamePolicy.USERNAME_REGEX, message = UsernamePolicy.USERNAME_MESSAGE)
     private String username;
 
     @NotBlank(message = "Email is required")
@@ -27,7 +31,7 @@ public class RegisterRequest {
     private String email;
 
     @NotBlank(message = "Password is required")
-    @Size(min = 6, max = 100, message = "Password must be between 6 and 100 characters")
+    @Pattern(regexp = PasswordPolicy.REGEX, message = PasswordPolicy.MESSAGE)
     private String password;
 
     @Size(max = 50)

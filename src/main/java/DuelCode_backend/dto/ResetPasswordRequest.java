@@ -1,5 +1,6 @@
 package DuelCode_backend.dto;
 
+import DuelCode_backend.validation.PasswordPolicy;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -18,10 +19,11 @@ public class ResetPasswordRequest {
     private String otp;
 
     @NotBlank(message = "New password is required")
-    @Size(min = 6, max = 100, message = "Password must be between 6 and 100 characters")
+    @Pattern(regexp = PasswordPolicy.REGEX, message = PasswordPolicy.MESSAGE)
     private String newPassword;
 
     @NotBlank(message = "Please confirm your new password")
+    @Size(max = PasswordPolicy.MAX_LENGTH, message = "Confirm password must not exceed 14 characters")
     private String confirmNewPassword;
 
     public String getEmail() { return email; }

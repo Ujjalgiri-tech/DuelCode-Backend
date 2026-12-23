@@ -31,7 +31,7 @@ class PasswordResetIntegrationTest {
         RegisterRequest r = new RegisterRequest();
         r.setFullName("Reset User");
         r.setEmail(email);
-        r.setPassword("OldPass123");
+        r.setPassword("OldPass@123");
         return r;
     }
 
@@ -61,22 +61,22 @@ class PasswordResetIntegrationTest {
         ResetPasswordRequest wrong = new ResetPasswordRequest();
         wrong.setEmail(email);
         wrong.setOtp("000000".equals(resetOtp) ? "111111" : "000000");
-        wrong.setNewPassword("NewPass456");
-        wrong.setConfirmNewPassword("NewPass456");
+        wrong.setNewPassword("NewPass@456");
+        wrong.setConfirmNewPassword("NewPass@456");
         assertThrows(InvalidRequestException.class, () -> authService.resetPassword(wrong));
 
         ResetPasswordRequest mismatch = new ResetPasswordRequest();
         mismatch.setEmail(email);
         mismatch.setOtp(resetOtp);
-        mismatch.setNewPassword("NewPass456");
+        mismatch.setNewPassword("NewPass@456");
         mismatch.setConfirmNewPassword("Different789");
         assertThrows(InvalidRequestException.class, () -> authService.resetPassword(mismatch));
 
         ResetPasswordRequest ok = new ResetPasswordRequest();
         ok.setEmail(email);
         ok.setOtp(resetOtp);
-        ok.setNewPassword("NewPass456");
-        ok.setConfirmNewPassword("NewPass456");
+        ok.setNewPassword("NewPass@456");
+        ok.setConfirmNewPassword("NewPass@456");
         assertDoesNotThrow(() -> authService.resetPassword(ok));
 
         // Reset OTP is single-use.
@@ -84,12 +84,12 @@ class PasswordResetIntegrationTest {
 
         LoginRequest oldLogin = new LoginRequest();
         oldLogin.setIdentifier(email);
-        oldLogin.setPassword("OldPass123");
+        oldLogin.setPassword("OldPass@123");
         assertThrows(Exception.class, () -> authService.login(oldLogin));
 
         LoginRequest newLogin = new LoginRequest();
         newLogin.setIdentifier(email);
-        newLogin.setPassword("NewPass456");
+        newLogin.setPassword("NewPass@456");
         assertNotNull(authService.login(newLogin).getToken());
     }
 }

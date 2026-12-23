@@ -17,6 +17,8 @@ import DuelCode_backend.repository.RoleRepository;
 import DuelCode_backend.repository.UserRepository;
 import DuelCode_backend.security.JwtService;
 import DuelCode_backend.security.SecurityContextProvider;
+import DuelCode_backend.validation.PasswordPolicy;
+import DuelCode_backend.validation.UsernamePolicy;
 import jakarta.validation.ConstraintViolationException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -29,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
@@ -61,6 +64,7 @@ public class AuthService {
     private final EmailService emailService;
 
     private final SecurityContextProvider securityContextProvider;
+    private final EmailValidationService emailValidationService;
 
     @Value("${admin.bootstrap.enabled:true}")
     private boolean adminBootstrapEnabled;
@@ -84,12 +88,14 @@ public class AuthService {
      * Never assigns ADMIN via Google login.
      */
     public User registerOrGetUser(String googleId, String email, String name, String picture) {
+        // One normalized email identity across password registration and Google OAuth.
+        String normalizedEmail = email == null ? null : email.trim().toLowerCase(Locale.ROOT);
         User existing = null;
         if (googleId != null) {
             existing = userRepository.findByGoogleId(googleId).orElse(null);
         }
-        if (existing == null && email != null) {
-            existing = userRepository.findByEmail(email).orElse(null);
+        if (existing == null && normalizedEmail != null) {
+            existing = userRepository.findByEmail(normalizedEmail).orElse(null);
         }
 
         if (existing != null) {
@@ -118,7 +124,7 @@ public class AuthService {
             return reloadWithRoles(existing.getId());
         }
 
-        if (email == null || email.isBlank()) {
+        if (normalizedEmail == null || normalizedEmail.isBlank()) {
             throw new IllegalStateException("Google account did not return an email address");
         }
 
@@ -127,9 +133,9 @@ public class AuthService {
 
         User newUser = User.builder()
             .googleId(googleId)
-            .username(generateUniqueUsername(email))
+            .username(generateUniqueUsername(normalizedEmail))
             .fullName(name)
-            .email(email)
+            .email(normalizedEmail)
             .profilePicture(picture)
             .roles(new HashSet<>(Set.of(userRole)))
             .accountStatus(AccountStatus.ACTIVE)
@@ -156,21 +162,68 @@ public class AuthService {
      * Never creates ADMIN accounts through registration.
      */
     public void register(RegisterRequest request) {
-        String email = request.getEmail().trim().toLowerCase();
+        // Authoritative validation (DTO annotations also enforce these on the controller path).
+        String email = emailValidationService.validateForRegistration(request.getEmail());
+        String fullName = request.getFullName() == null ? "" : request.getFullName().trim();
+        if (!UsernamePolicy.isValidFullName(fullName)) {
+            throw new InvalidRequestException(UsernamePolicy.FULL_NAME_MESSAGE);
+        }
+        String rawUsername = request.getUsername() == null ? "" : request.getUsername().trim();
+        if (!rawUsername.isEmpty() && !UsernamePolicy.isValidUsername(rawUsername)) {
+            // Provide user-friendly messages based on what's missing
+            if (!UsernamePolicy.hasLetter(rawUsername)) {
+                throw new InvalidRequestException("Username must contain letters only (no numbers or special characters)");
+            }
+            if (rawUsername.length() < 1 || rawUsername.length() > 10) {
+                throw new InvalidRequestException("Username must be 1–10 characters");
+            }
+            throw new InvalidRequestException(UsernamePolicy.USERNAME_MESSAGE);
+        }
+        if (!PasswordPolicy.isValid(request.getPassword())) {
+            // Provide user-friendly messages based on which check fails
+            String minLen = PasswordPolicy.checkMinLength(request.getPassword().length());
+            if (minLen != null) {
+                throw new InvalidRequestException(minLen);
+            }
+            String maxLen = PasswordPolicy.checkMaxLength(request.getPassword().length());
+            if (maxLen != null) {
+                throw new InvalidRequestException(maxLen);
+            }
+            String lower = PasswordPolicy.checkLowercase(request.getPassword());
+            if (lower != null) {
+                throw new InvalidRequestException(lower);
+            }
+            String upper = PasswordPolicy.checkUppercase(request.getPassword());
+            if (upper != null) {
+                throw new InvalidRequestException(upper);
+            }
+            String digit = PasswordPolicy.checkDigit(request.getPassword());
+            if (digit != null) {
+                throw new InvalidRequestException(digit);
+            }
+            String special = PasswordPolicy.checkSpecialChar(request.getPassword());
+            if (special != null) {
+                throw new InvalidRequestException(special);
+            }
+            // Fallback to the full message
+            throw new InvalidRequestException(PasswordPolicy.MESSAGE);
+        }
         Optional<User> existingOpt = userRepository.findByEmail(email);
         if (existingOpt.isPresent() && existingOpt.get().isEmailVerified()) {
             throw new InvalidRequestException("Email is already registered");
         }
-        String rawUsername = request.getUsername() == null ? "" : request.getUsername().trim();
+        if (existingOpt.isPresent() && existingOpt.get().getGoogleId() != null) {
+            throw new InvalidRequestException("Email is already registered with Google. Please sign in with Google instead.");
+        }
         User saved;
         if (existingOpt.isPresent()) {
             // Pending registration continuation: reuse the same row (no duplicate user).
             User pending = existingOpt.get();
-            if (!rawUsername.isEmpty() && !rawUsername.equals(pending.getUsername())
-                    && userRepository.existsByUsername(rawUsername)) {
+            if (!rawUsername.isEmpty() && !rawUsername.equalsIgnoreCase(pending.getUsername())
+                    && userRepository.existsByUsernameIgnoreCase(rawUsername)) {
                 throw new InvalidRequestException("Username is already taken");
             }
-            pending.setFullName(request.getFullName().trim());
+            pending.setFullName(fullName);
             if (!rawUsername.isEmpty()) {
                 pending.setUsername(rawUsername);
             } else if (pending.getUsername() == null || pending.getUsername().isBlank()) {
@@ -187,7 +240,7 @@ public class AuthService {
             if (rawUsername.isEmpty()) {
                 username = generateUniqueUsername(email);
             } else {
-                if (userRepository.existsByUsername(rawUsername)) {
+                if (userRepository.existsByUsernameIgnoreCase(rawUsername)) {
                     throw new InvalidRequestException("Username is already taken");
                 }
                 username = rawUsername;
@@ -196,7 +249,7 @@ public class AuthService {
                 .orElseThrow(() -> new IllegalStateException("Default role ROLE_USER is not seeded"));
             User newUser = User.builder()
                 .username(username)
-                .fullName(request.getFullName().trim())
+                .fullName(fullName)
                 .email(email)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .roles(new HashSet<>(Set.of(userRole)))
@@ -234,6 +287,9 @@ public class AuthService {
     @Transactional(readOnly = true)
     public AuthResponse login(LoginRequest request) {
         String identifier = request.getIdentifier().trim();
+        if (identifier.contains("@")) {
+            identifier = identifier.toLowerCase(Locale.ROOT);
+        }
         User user = userRepository.findByEmailOrUsername(identifier, identifier)
             .orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
         if (user.getPassword() == null || !passwordEncoder.matches(request.getPassword(), user.getPassword())) {
@@ -300,6 +356,34 @@ public class AuthService {
         if (!request.getNewPassword().equals(request.getConfirmNewPassword())) {
             throw new InvalidRequestException("New password and confirmation do not match");
         }
+        if (!PasswordPolicy.isValid(request.getNewPassword())) {
+            // Provide user-friendly messages based on which check fails
+            String minLen = PasswordPolicy.checkMinLength(request.getNewPassword().length());
+            if (minLen != null) {
+                throw new InvalidRequestException(minLen);
+            }
+            String maxLen = PasswordPolicy.checkMaxLength(request.getNewPassword().length());
+            if (maxLen != null) {
+                throw new InvalidRequestException(maxLen);
+            }
+            String lower = PasswordPolicy.checkLowercase(request.getNewPassword());
+            if (lower != null) {
+                throw new InvalidRequestException(lower);
+            }
+            String upper = PasswordPolicy.checkUppercase(request.getNewPassword());
+            if (upper != null) {
+                throw new InvalidRequestException(upper);
+            }
+            String digit = PasswordPolicy.checkDigit(request.getNewPassword());
+            if (digit != null) {
+                throw new InvalidRequestException(digit);
+            }
+            String special = PasswordPolicy.checkSpecialChar(request.getNewPassword());
+            if (special != null) {
+                throw new InvalidRequestException(special);
+            }
+            throw new InvalidRequestException(PasswordPolicy.MESSAGE);
+        }
         User user = userRepository.findByEmail(email)
             .orElseThrow(() -> new InvalidRequestException("User not found"));
         if (user.getPassword() == null || !passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
@@ -323,7 +407,38 @@ public class AuthService {
         if (!request.getNewPassword().equals(request.getConfirmNewPassword())) {
             throw new InvalidRequestException("New password and confirmation do not match");
         }
+        if (!PasswordPolicy.isValid(request.getNewPassword())) {
+            // Provide user-friendly messages based on which check fails
+            String minLen = PasswordPolicy.checkMinLength(request.getNewPassword().length());
+            if (minLen != null) {
+                throw new InvalidRequestException(minLen);
+            }
+            String maxLen = PasswordPolicy.checkMaxLength(request.getNewPassword().length());
+            if (maxLen != null) {
+                throw new InvalidRequestException(maxLen);
+            }
+            String lower = PasswordPolicy.checkLowercase(request.getNewPassword());
+            if (lower != null) {
+                throw new InvalidRequestException(lower);
+            }
+            String upper = PasswordPolicy.checkUppercase(request.getNewPassword());
+            if (upper != null) {
+                throw new InvalidRequestException(upper);
+            }
+            String digit = PasswordPolicy.checkDigit(request.getNewPassword());
+            if (digit != null) {
+                throw new InvalidRequestException(digit);
+            }
+            String special = PasswordPolicy.checkSpecialChar(request.getNewPassword());
+            if (special != null) {
+                throw new InvalidRequestException(special);
+            }
+            throw new InvalidRequestException(PasswordPolicy.MESSAGE);
+        }
         String identifier = request.getIdentifier().trim();
+        if (identifier.contains("@")) {
+            identifier = identifier.toLowerCase(Locale.ROOT);
+        }
         User user = userRepository.findByEmailOrUsername(identifier, identifier)
             .orElseThrow(() -> new InvalidRequestException("User not found"));
         if (!user.isMustChangePassword()) {
@@ -360,6 +475,9 @@ public class AuthService {
     public void resetPassword(ResetPasswordRequest request) {
         if (!request.getNewPassword().equals(request.getConfirmNewPassword())) {
             throw new InvalidRequestException("New password and confirmation do not match");
+        }
+        if (!PasswordPolicy.isValid(request.getNewPassword())) {
+            throw new InvalidRequestException(PasswordPolicy.MESSAGE);
         }
         User user = emailVerificationService.verifyPasswordResetOtp(request.getEmail(), request.getOtp());
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
@@ -521,22 +639,27 @@ public class AuthService {
             .orElseThrow(() -> new IllegalStateException("User not found with id: " + id));
     }
 
+    /** Letters-only username, 1-10 chars, unique (uses letter suffixes, never digits). */
     private String generateUniqueUsername(String email) {
-        int at = email.indexOf('@');
-        String base = (at > 0 ? email.substring(0, at) : email).replaceAll("[^a-zA-Z0-9._-]", "").trim();
-        if (base.length() < 3) {
-            base = base + "-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        String base = UsernamePolicy.baseFromEmail(email);
+        if (!userRepository.existsByUsernameIgnoreCase(base)) {
+            return base;
         }
-        if (base.isBlank()) {
-            base = "user" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        for (char a = 'a'; a <= 'z'; a++) {
+            for (char b = 'a'; b <= 'z'; b++) {
+                String candidate = base + a + b;
+                if (candidate.length() <= 10 && !userRepository.existsByUsernameIgnoreCase(candidate)) {
+                    return candidate;
+                }
+            }
         }
-        String candidate = base;
-        int suffix = 1;
-        while (userRepository.existsByUsername(candidate)) {
-            candidate = base + suffix;
-            suffix++;
+        for (int i = 0; i < 100; i++) {
+            String candidate = UsernamePolicy.randomLetters(10);
+            if (!userRepository.existsByUsernameIgnoreCase(candidate)) {
+                return candidate;
+            }
         }
-        return candidate;
+        throw new IllegalStateException("Could not generate a unique username");
     }
 
     private void logAdminBootstrapSkipped(String reason) {

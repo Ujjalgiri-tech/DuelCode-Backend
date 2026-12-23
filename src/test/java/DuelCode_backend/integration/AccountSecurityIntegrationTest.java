@@ -91,14 +91,14 @@ class AccountSecurityIntegrationTest {
     @Test
     void pendingRegistrationRetryReusesUserAndSupersedesOldOtp() {
         String email = unique("pending") + "@example.com";
-        authService.register(registerReq(email, "Secret123", "Pending User"));
+        authService.register(registerReq(email, "Secret@123", "Pending User"));
         Long firstId = userRepository.findByEmail(email).orElseThrow().getId();
         String firstOtp = otps.get(email + "|registration");
         assertNotNull(firstOtp);
         assertFalse(userRepository.findByEmail(email).orElseThrow().isEmailVerified());
 
         // Retry registration for the same pending email: same row, new OTP only.
-        authService.register(registerReq(email, "Secret456", "Pending User Renamed"));
+        authService.register(registerReq(email, "Secret@456", "Pending User Renamed"));
         assertEquals(firstId, userRepository.findByEmail(email).orElseThrow().getId(),
             "pending retry must not create a duplicate user");
         String secondOtp = otps.get(email + "|registration");
@@ -121,7 +121,7 @@ class AccountSecurityIntegrationTest {
 
         // Duplicate registration after verification is rejected.
         assertThrows(InvalidRequestException.class,
-            () -> authService.register(registerReq(email, "Secret456", "Again")));
+            () -> authService.register(registerReq(email, "Secret@456", "Again")));
 
         List<OtpVerification> audit = otpVerificationRepository.findByEmailOrderByAttemptedAtDesc(email);
         assertTrue(audit.stream().anyMatch(a -> a.getStatus() == OtpVerification.Status.SUCCESS));
@@ -130,15 +130,15 @@ class AccountSecurityIntegrationTest {
     @Test
     void otpPurposeSeparationAndAttemptAudit() {
         String email = unique("purpose") + "@example.com";
-        authService.register(registerReq(email, "Secret123", "Purpose User"));
+        authService.register(registerReq(email, "Secret@123", "Purpose User"));
         String regOtp = otps.get(email + "|registration");
 
         // A registration OTP cannot reset a password.
         DuelCode_backend.dto.ResetPasswordRequest reset = new DuelCode_backend.dto.ResetPasswordRequest();
         reset.setEmail(email);
         reset.setOtp(regOtp);
-        reset.setNewPassword("NewSecret123");
-        reset.setConfirmNewPassword("NewSecret123");
+        reset.setNewPassword("NewSecret@123");
+        reset.setConfirmNewPassword("NewSecret@123");
         assertThrows(InvalidRequestException.class, () -> authService.resetPassword(reset));
 
         // Verify account, request reset code, send wrong code -> attempts + audit.
@@ -176,7 +176,7 @@ class AccountSecurityIntegrationTest {
     void emailChangeRequiresNewAddressOtpAndRefreshesIdentity() {
         String oldEmail = unique("old") + "@example.com";
         String newEmail = unique("new") + "@example.com";
-        registerAndVerify(oldEmail, "Secret123");
+        registerAndVerify(oldEmail, "Secret@123");
 
         emailChangeService.requestEmailChange(oldEmail, newEmail);
         assertTrue(userRepository.findByEmail(oldEmail).isPresent(), "email must not change before verification");
@@ -209,8 +209,8 @@ class AccountSecurityIntegrationTest {
         String emailA = unique("usera") + "@example.com";
         String emailB = unique("userb") + "@example.com";
         String target = unique("target") + "@example.com";
-        registerAndVerify(emailA, "Secret123");
-        registerAndVerify(emailB, "Secret123");
+        registerAndVerify(emailA, "Secret@123");
+        registerAndVerify(emailB, "Secret@123");
 
         emailChangeService.requestEmailChange(emailA, target);
         String otpForA = otps.get(target + "|email-change");
@@ -228,7 +228,7 @@ class AccountSecurityIntegrationTest {
     @Test
     void profileUpdatesPersistAllEditableFields() {
         String email = unique("profile") + "@example.com";
-        registerAndVerify(email, "Secret123");
+        registerAndVerify(email, "Secret@123");
         UserUpdateDTO dto = UserUpdateDTO.builder()
             .fullName("Updated Name")
             .phone("+977 9800000000")
@@ -247,7 +247,7 @@ class AccountSecurityIntegrationTest {
     @Test
     void avatarUploadValidatesFormatsSizePersistsAndCleansUp() throws Exception {
         String email = unique("avatar") + "@example.com";
-        registerAndVerify(email, "Secret123");
+        registerAndVerify(email, "Secret@123");
 
         // Valid JPEG, PNG and WebP uploads.
         MockMultipartFile png = new MockMultipartFile("file", "a.png", "image/png", pngBytes());

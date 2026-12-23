@@ -1,6 +1,8 @@
 package DuelCode_backend.dto;
 
+import DuelCode_backend.validation.PasswordPolicy;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -22,11 +24,11 @@ public class FirstLoginChangePasswordRequest {
     private String currentPassword;
 
     @NotBlank(message = "New password is required")
-    @Size(min = 6, max = 100, message = "New password must be between 6 and 100 characters")
+    @Pattern(regexp = PasswordPolicy.REGEX, message = PasswordPolicy.MESSAGE)
     private String newPassword;
 
     @NotBlank(message = "Confirm new password is required")
-    @Size(min = 6, max = 100)
+    @Size(max = PasswordPolicy.MAX_LENGTH, message = "Confirm password must not exceed 14 characters")
     private String confirmNewPassword;
 
     public String getIdentifier() { return identifier; }

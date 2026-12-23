@@ -9,6 +9,7 @@ import DuelCode_backend.model.User;
 import DuelCode_backend.repository.EmailVerificationRepository;
 import DuelCode_backend.repository.RoleRepository;
 import DuelCode_backend.repository.UserRepository;
+import DuelCode_backend.validation.UsernamePolicy;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -379,17 +380,24 @@ public class EmailVerificationService {
     }
 
     private String generateUsernameFromEmail(String email) {
-        int at = email.indexOf('@');
-        String base = (at > 0 ? email.substring(0, at) : email).replaceAll("[^a-zA-Z0-9._-]", "").trim();
-        if (base.length() < 3) {
-            base = base + "-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        String base = UsernamePolicy.baseFromEmail(email);
+        if (!userRepository.existsByUsernameIgnoreCase(base)) {
+            return base;
         }
-        String candidate = base;
-        int suffix = 1;
-        while (userRepository.existsByUsername(candidate)) {
-            candidate = base + suffix;
-            suffix++;
+        for (char a = 'a'; a <= 'z'; a++) {
+            for (char b = 'a'; b <= 'z'; b++) {
+                String candidate = base + a + b;
+                if (candidate.length() <= 10 && !userRepository.existsByUsernameIgnoreCase(candidate)) {
+                    return candidate;
+                }
+            }
         }
-        return candidate;
+        for (int i = 0; i < 100; i++) {
+            String candidate = UsernamePolicy.randomLetters(10);
+            if (!userRepository.existsByUsernameIgnoreCase(candidate)) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException("Could not generate a unique username");
     }
 }
