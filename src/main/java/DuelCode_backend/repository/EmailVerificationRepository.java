@@ -16,6 +16,10 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
 
     Optional<EmailVerification> findByEmailAndPurpose(String email, EmailVerification.Purpose purpose);
 
+    Optional<EmailVerification> findTopByEmailAndPurposeOrderByCreatedAtDesc(String email, EmailVerification.Purpose purpose);
+
+    List<EmailVerification> findByEmailAndPurposeOrderByCreatedAtDesc(String email, EmailVerification.Purpose purpose);
+
     List<EmailVerification> findByEmailAndPurposeAndConsumedAtIsNull(String email, EmailVerification.Purpose purpose);
 
     @Query("SELECT ev FROM EmailVerification ev WHERE ev.email = :email AND ev.purpose = :purpose AND ev.consumedAt IS NULL AND ev.expiresAt > :now")
@@ -32,4 +36,11 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
     List<EmailVerification> findByEmailOrderByCreatedAtDesc(@Param("email") String email);
 
     long countByEmailAndPurposeAndCreatedAtAfter(String email, EmailVerification.Purpose purpose, LocalDateTime after);
+
+    long countByUserIdAndPurposeAndCreatedAtAfter(Long userId, EmailVerification.Purpose purpose, LocalDateTime after);
+
+    @Query("SELECT COUNT(ev) FROM EmailVerification ev WHERE ev.userId = :userId AND ev.purpose = :purpose AND ev.createdAt > :after")
+    long countRecentByUserAndPurpose(@Param("userId") Long userId,
+                                     @Param("purpose") EmailVerification.Purpose purpose,
+                                     @Param("after") LocalDateTime after);
 }

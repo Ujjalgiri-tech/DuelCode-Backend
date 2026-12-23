@@ -29,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -156,42 +157,61 @@ public class AuthService {
      */
     public void register(RegisterRequest request) {
         String email = request.getEmail().trim().toLowerCase();
-        if (userRepository.existsByEmail(email)) {
+        Optional<User> existingOpt = userRepository.findByEmail(email);
+        if (existingOpt.isPresent() && existingOpt.get().isEmailVerified()) {
             throw new InvalidRequestException("Email is already registered");
         }
-        // Username is optional: email-only registrations derive a unique one.
         String rawUsername = request.getUsername() == null ? "" : request.getUsername().trim();
-        String username;
-        if (rawUsername.isEmpty()) {
-            username = generateUniqueUsername(email);
-        } else {
-            if (userRepository.existsByUsername(rawUsername)) {
+        User saved;
+        if (existingOpt.isPresent()) {
+            // Pending registration continuation: reuse the same row (no duplicate user).
+            User pending = existingOpt.get();
+            if (!rawUsername.isEmpty() && !rawUsername.equals(pending.getUsername())
+                    && userRepository.existsByUsername(rawUsername)) {
                 throw new InvalidRequestException("Username is already taken");
             }
-            username = rawUsername;
+            pending.setFullName(request.getFullName().trim());
+            if (!rawUsername.isEmpty()) {
+                pending.setUsername(rawUsername);
+            } else if (pending.getUsername() == null || pending.getUsername().isBlank()) {
+                pending.setUsername(generateUniqueUsername(email));
+            }
+            pending.setPassword(passwordEncoder.encode(request.getPassword()));
+            pending.setEmailVerified(false);
+            saved = userRepository.save(pending);
+        } else {
+            if (userRepository.existsByEmail(email)) {
+                throw new InvalidRequestException("Email is already registered");
+            }
+            String username;
+            if (rawUsername.isEmpty()) {
+                username = generateUniqueUsername(email);
+            } else {
+                if (userRepository.existsByUsername(rawUsername)) {
+                    throw new InvalidRequestException("Username is already taken");
+                }
+                username = rawUsername;
+            }
+            Role userRole = roleRepository.findByName(ROLE_USER)
+                .orElseThrow(() -> new IllegalStateException("Default role ROLE_USER is not seeded"));
+            User newUser = User.builder()
+                .username(username)
+                .fullName(request.getFullName().trim())
+                .email(email)
+                .password(passwordEncoder.encode(request.getPassword()))
+                .roles(new HashSet<>(Set.of(userRole)))
+                .accountStatus(AccountStatus.ACTIVE)
+                .emailVerified(false)
+                .build();
+            saved = userRepository.save(newUser);
         }
 
-        // Create unverified user; password is hashed but account cannot authenticate until verified
-        Role userRole = roleRepository.findByName(ROLE_USER)
-            .orElseThrow(() -> new IllegalStateException("Default role ROLE_USER is not seeded"));
-
-        User newUser = User.builder()
-            .username(username)
-            .fullName(request.getFullName())
-            .email(email)
-            .password(passwordEncoder.encode(request.getPassword()))
-            .roles(new HashSet<>(Set.of(userRole)))
-            .accountStatus(AccountStatus.ACTIVE) // active but emailVerified=false blocks auth
-            .emailVerified(false)
-            .build();
-        User saved = userRepository.save(newUser);
-
-        // Generate and send OTP
         String otp = emailVerificationService.generateOtp();
         String otpHash = passwordEncoder.encode(otp);
         LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(5);
-
         emailVerificationService.createOtpForUser(saved.getId(), email, EmailVerification.Purpose.REGISTRATION, otpHash, expiresAt);
+        emailVerificationService.markDevOtp(email, EmailVerification.Purpose.REGISTRATION, otp);
+        // Synchronous: if delivery fails, the exception rolls back this registration.
         emailService.sendOtp(email, otp, "registration", expiresAt);
     }
 
@@ -257,7 +277,18 @@ public class AuthService {
      * Resend an OTP for registration or login (respects cooldown).
      */
     public void resendOtp(String email, String purpose) {
-        EmailVerification.Purpose p = EmailVerification.Purpose.valueOf(purpose.toUpperCase());
+        if (purpose == null || purpose.isBlank()) {
+            throw new InvalidRequestException("OTP purpose is required");
+        }
+        EmailVerification.Purpose p;
+        try {
+            p = EmailVerification.Purpose.valueOf(purpose.trim().toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            throw new InvalidRequestException("Unsupported OTP purpose");
+        }
+        if (p == EmailVerification.Purpose.EMAIL_CHANGE) {
+            throw new InvalidRequestException("Email change codes must be requested from account settings.");
+        }
         emailVerificationService.resendOtp(email, p);
     }
 
@@ -325,7 +356,7 @@ public class AuthService {
      * new password, clear mustChangePassword, consume the OTP. Does not issue
      * a JWT; the user signs in normally afterwards.
      */
-    @Transactional
+    @Transactional(noRollbackFor = InvalidRequestException.class)
     public void resetPassword(ResetPasswordRequest request) {
         if (!request.getNewPassword().equals(request.getConfirmNewPassword())) {
             throw new InvalidRequestException("New password and confirmation do not match");
@@ -467,6 +498,11 @@ public class AuthService {
             .build();
         userRepository.save(bipin);
         logAdminBootstrapSkipped("Bipin account created: " + email);
+    }
+
+    /** Builds a fresh JWT + user DTO for an already verified/updated user. */
+    public AuthResponse buildAuthResponseForUser(User user) {
+        return buildAuthResponse(user);
     }
 
     private AuthResponse buildAuthResponse(User user) {

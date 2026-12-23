@@ -1,7 +1,10 @@
 package DuelCode_backend.service;
 
+import DuelCode_backend.Enum.AccountStatus;
 import DuelCode_backend.exception.InvalidRequestException;
 import DuelCode_backend.model.EmailVerification;
+import DuelCode_backend.model.OtpVerification;
+import DuelCode_backend.model.Role;
 import DuelCode_backend.model.User;
 import DuelCode_backend.repository.EmailVerificationRepository;
 import DuelCode_backend.repository.RoleRepository;
@@ -12,18 +15,19 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Random;
-import java.util.concurrent.TimeUnit;
+import java.util.Locale;
+import java.util.Set;
 
 /**
- * Generates, stores, verifies, and resends OTPs for email verification.
+ * Generates, stores, verifies and resends purpose-specific OTPs.
  *
- * <p>All OTP hashes are stored using BCrypt (never plaintext). At most one
- * active (unconsumed, unexpired) record is kept per email + purpose.
- *
- * @see DuelCode_backend.model.EmailVerification
+ * <p>OTP values are BCrypt-hashed. At most one active challenge is kept per
+ * email + purpose. Every verification result is recorded in the separate
+ * OtpVerification audit table with no OTP value or hash.
  */
 @Service
 @RequiredArgsConstructor
@@ -39,37 +43,28 @@ public class EmailVerificationService {
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
+    private final OtpAuditService otpAuditService;
 
     @Value("${otp.expiration-minutes:5}")
     private int otpExpirationMinutes;
 
-    @Value("${frontend.url:http://localhost:5173}")
-    private String frontendUrl;
+    @Value("${otp.dev-exposure.enabled:false}")
+    private boolean devExposureEnabled;
 
-    private final Random random = new Random();
+    @Value("${spring.profiles.active:}")
+    private String activeProfiles;
 
-    /**
-     * Creates an OTP verification record linked to an existing user (used after
-     * the user row is created but before email verification).
-     */
-    public void createOtpForUser(Long userId, String email, EmailVerification.Purpose purpose,
-                                 String otpHash, LocalDateTime expiresAt) {
-        // Invalidate any previous active OTPs for this email + purpose
-        verificationRepository.deleteByEmailAndPurpose(email, purpose);
+    private final SecureRandom random = new SecureRandom();
 
-        EmailVerification ev = EmailVerification.builder()
-            .userId(userId)
-            .email(email)
-            .otpHash(otpHash)
-            .purpose(purpose)
-            .expiresAt(expiresAt)
-            .build();
-        verificationRepository.save(ev);
+    /** True only when a local dev/local profile and explicit opt-in are both active. */
+    public boolean isDevExposureActive() {
+        if (!devExposureEnabled || activeProfiles == null) {
+            return false;
+        }
+        String lower = activeProfiles.toLowerCase(Locale.ROOT);
+        return lower.contains("dev") || lower.contains("local");
     }
 
-    /**
-     * Generates a 6-digit numeric OTP.
-     */
     public String generateOtp() {
         StringBuilder sb = new StringBuilder(OTP_LENGTH);
         for (int i = 0; i < OTP_LENGTH; i++) {
@@ -78,93 +73,73 @@ public class EmailVerificationService {
         return sb.toString();
     }
 
-    /**
-     * Creates an OTP for registration. Creates the user as unverified first,
-     * then stores the OTP linked to that user.
-     *
-     * @param fullName user's full name
-     * @param email    user's email (lowercased)
-     * @param password raw password (will be BCrypt-hashed on verification)
-     */
-    public void createRegistrationOtp(String fullName, String email, String password) {
-        email = email.trim().toLowerCase();
-        if (userRepository.existsByEmail(email)) {
-            throw new InvalidRequestException("Email is already registered");
-        }
-
-        // Invalidate any previous active OTPs for this email + REGISTRATION
-        verificationRepository.deleteByEmailAndPurpose(email, EmailVerification.Purpose.REGISTRATION);
-
-        String otp = generateOtp();
-        String otpHash = passwordEncoder.encode(otp);
-        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(otpExpirationMinutes);
-
-        User pending = User.builder()
-            .fullName(fullName)
-            .email(email)
-            .password(password) // raw; will be re-hashed after verification? No—hash now, mark unverified
-            .emailVerified(false)
-            .build();
-        // Role + username set after OTP verification to avoid incomplete users.
-        User saved = userRepository.save(pending);
-
+    /** Creates an OTP challenge for an existing user record. */
+    public void createOtpForUser(Long userId, String email, EmailVerification.Purpose purpose,
+                                 String otpHash, LocalDateTime expiresAt) {
+        String normalizedEmail = normalize(email);
+        verificationRepository.deleteByEmailAndPurpose(normalizedEmail, purpose);
         EmailVerification ev = EmailVerification.builder()
-            .userId(saved.getId())
-            .email(email)
+            .userId(userId)
+            .email(normalizedEmail)
             .otpHash(otpHash)
-            .purpose(EmailVerification.Purpose.REGISTRATION)
+            .purpose(purpose)
             .expiresAt(expiresAt)
             .build();
         verificationRepository.save(ev);
+    }
 
+    /** Development-only: store the plaintext code for local inspection. */
+    public void markDevOtp(String email, EmailVerification.Purpose purpose, String otp) {
+        if (!isDevExposureActive() || otp == null) {
+            return;
+        }
+        verificationRepository.findTopByEmailAndPurposeOrderByCreatedAtDesc(normalize(email), purpose)
+            .ifPresent(ev -> {
+                ev.setDevOtpCode(otp);
+                verificationRepository.save(ev);
+            });
+    }
+
+    /** Creates a registration OTP for a pending unverified account. */
+    public void createRegistrationOtp(String fullName, String email, String password) {
+        email = normalize(email);
+        if (userRepository.existsByEmail(email)) {
+            throw new InvalidRequestException("Email is already registered");
+        }
+        verificationRepository.deleteByEmailAndPurpose(email, EmailVerification.Purpose.REGISTRATION);
+        String otp = generateOtp();
+        String otpHash = passwordEncoder.encode(otp);
+        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(otpExpirationMinutes);
+        User pending = User.builder()
+            .fullName(fullName)
+            .email(email)
+            .password(password)
+            .emailVerified(false)
+            .build();
+        User saved = userRepository.save(pending);
+        saveChallenge(saved.getId(), email, EmailVerification.Purpose.REGISTRATION, otp, otpHash, expiresAt);
         emailService.sendOtp(email, otp, "registration", expiresAt);
     }
 
-    /**
-     * Creates an OTP for email/password login. The account must exist and be active.
-     */
     public void createLoginOtp(String email) {
-        email = email.trim().toLowerCase();
+        email = normalize(email);
         User user = userRepository.findByEmail(email)
             .orElseThrow(() -> new InvalidRequestException("No account found with this email"));
         if (!user.isActive()) {
             throw new InvalidRequestException("Account is not active. Contact support.");
         }
-
-        // Resend cooldown: check if an active OTP was created recently
-        LocalDateTime cooldownCutoff = LocalDateTime.now().minusSeconds(RESEND_COOLDOWN_SECONDS);
-        long recentCount = verificationRepository.countByEmailAndPurposeAndCreatedAtAfter(
-            email, EmailVerification.Purpose.LOGIN, cooldownCutoff);
-        if (recentCount > 0) {
-            throw new InvalidRequestException("An OTP was already sent recently. Please wait before requesting another.");
-        }
-
-        // Invalidate previous active OTPs for this email + LOGIN
-        verificationRepository.deleteByEmailAndPurpose(email, EmailVerification.Purpose.LOGIN);
-
+        enforceCooldown(email, EmailVerification.Purpose.LOGIN, "An OTP was already sent recently. Please wait before requesting another.");
         String otp = generateOtp();
         String otpHash = passwordEncoder.encode(otp);
         LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(otpExpirationMinutes);
-
-        EmailVerification ev = EmailVerification.builder()
-            .userId(user.getId())
-            .email(email)
-            .otpHash(otpHash)
-            .purpose(EmailVerification.Purpose.LOGIN)
-            .expiresAt(expiresAt)
-            .build();
-        verificationRepository.save(ev);
-
+        verificationRepository.deleteByEmailAndPurpose(email, EmailVerification.Purpose.LOGIN);
+        saveChallenge(user.getId(), email, EmailVerification.Purpose.LOGIN, otp, otpHash, expiresAt);
         emailService.sendOtp(email, otp, "login", expiresAt);
     }
 
-    /**
-     * Creates a password-reset OTP. Silently does nothing when the email does
-     * not belong to an active account (prevents account enumeration) or when
-     * a recent OTP was sent (resend cooldown).
-     */
+    /** Creates a password-reset OTP silently for unknown/inactive emails. */
     public void createPasswordResetOtp(String email) {
-        email = email.trim().toLowerCase();
+        email = normalize(email);
         User user = userRepository.findByEmail(email).orElse(null);
         if (user == null || !user.isActive()) {
             return;
@@ -175,141 +150,123 @@ public class EmailVerificationService {
         if (recentCount > 0) {
             return;
         }
-        verificationRepository.deleteByEmailAndPurpose(email, EmailVerification.Purpose.PASSWORD_RESET);
-
         String otp = generateOtp();
         String otpHash = passwordEncoder.encode(otp);
         LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(otpExpirationMinutes);
-        verificationRepository.save(EmailVerification.builder()
-            .userId(user.getId())
-            .email(email)
-            .otpHash(otpHash)
-            .purpose(EmailVerification.Purpose.PASSWORD_RESET)
-            .expiresAt(expiresAt)
-            .build());
+        verificationRepository.deleteByEmailAndPurpose(email, EmailVerification.Purpose.PASSWORD_RESET);
+        saveChallenge(user.getId(), email, EmailVerification.Purpose.PASSWORD_RESET, otp, otpHash, expiresAt);
         emailService.sendOtp(email, otp, "password-reset", expiresAt);
     }
 
     /**
-     * Verifies a password-reset OTP and consumes it. Returns the matching
-     * active user; the caller updates the password.
+     * Creates an EMAIL_CHANGE challenge sent to the NEW email address.
+     * The challenge belongs to the authenticated user id.
      */
-    @Transactional(noRollbackFor = InvalidRequestException.class)
+    public void createEmailChangeOtp(Long userId, String newEmail) {
+        newEmail = normalize(newEmail);
+        enforceCooldown(newEmail, EmailVerification.Purpose.EMAIL_CHANGE,
+            "A verification code was sent recently. Please wait before requesting another.");
+        String otp = generateOtp();
+        String otpHash = passwordEncoder.encode(otp);
+        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(otpExpirationMinutes);
+        verificationRepository.deleteByEmailAndPurpose(newEmail, EmailVerification.Purpose.EMAIL_CHANGE);
+        saveChallenge(userId, newEmail, EmailVerification.Purpose.EMAIL_CHANGE, otp, otpHash, expiresAt);
+        emailService.sendOtp(newEmail, otp, "email-change", expiresAt);
+    }
+
+    /** Verifies a password-reset OTP and consumes it. */
     public User verifyPasswordResetOtp(String email, String otp) {
-        email = email.trim().toLowerCase();
-        EmailVerification ev = findActiveOtp(email, EmailVerification.Purpose.PASSWORD_RESET);
-        if (!passwordEncoder.matches(otp, ev.getOtpHash())) {
-            ev.setAttempts(ev.getAttempts() + 1);
-            verificationRepository.save(ev);
-            if (ev.getAttempts() >= MAX_ATTEMPTS) {
-                ev.setConsumedAt(LocalDateTime.now());
-                verificationRepository.save(ev);
-            }
-            throw new InvalidRequestException("Invalid or expired OTP");
-        }
+        email = normalize(email);
+        EmailVerification ev = requireActiveOtp(email, EmailVerification.Purpose.PASSWORD_RESET);
+        verifyCodeOrThrow(ev, otp);
         User user = userRepository.findById(ev.getUserId())
             .orElseThrow(() -> new InvalidRequestException("User account not found"));
         if (!user.isActive()) {
             throw new InvalidRequestException("Account is not active");
         }
-        ev.setConsumedAt(LocalDateTime.now());
-        verificationRepository.save(ev);
+        consumeAndAuditSuccess(ev);
         return user;
     }
 
-    /**
-     * Verifies a registration OTP. On success: marks email verified, activates
-     * the account, assigns ROLE_USER, hashes the password if not already, and
-     * consumes the OTP record.
-     */
-    @Transactional(noRollbackFor = InvalidRequestException.class)
+    /** Verifies a registration OTP and activates the pending account. */
     public User verifyRegistrationOtp(String email, String otp) {
-        email = email.trim().toLowerCase();
-        EmailVerification ev = findActiveOtp(email, EmailVerification.Purpose.REGISTRATION);
-
-        if (!passwordEncoder.matches(otp, ev.getOtpHash())) {
-            ev.setAttempts(ev.getAttempts() + 1);
-            verificationRepository.save(ev);
-            if (ev.getAttempts() >= MAX_ATTEMPTS) {
-                ev.setConsumedAt(LocalDateTime.now()); // invalidate after too many attempts
-                verificationRepository.save(ev);
-            }
-            throw new InvalidRequestException("Invalid or expired OTP");
-        }
-
+        email = normalize(email);
+        EmailVerification ev = requireActiveOtp(email, EmailVerification.Purpose.REGISTRATION);
+        verifyCodeOrThrow(ev, otp);
         User user = userRepository.findById(ev.getUserId())
             .orElseThrow(() -> new InvalidRequestException("User account not found"));
-
-        // Mark OTP consumed
-        ev.setConsumedAt(LocalDateTime.now());
-        verificationRepository.save(ev);
-
-        // Activate user: verified, active. Keep the username chosen at
-        // registration; only derive one for pending users that lack it.
+        consumeAndAuditSuccess(ev);
         user.setEmailVerified(true);
-        user.setAccountStatus(DuelCode_backend.Enum.AccountStatus.ACTIVE);
+        user.setAccountStatus(AccountStatus.ACTIVE);
         if (user.getPassword() != null && !isBcrypt(user.getPassword())) {
             user.setPassword(passwordEncoder.encode(user.getPassword()));
         }
         if (user.getUsername() == null || user.getUsername().isBlank()) {
             user.setUsername(generateUsernameFromEmail(email));
         }
-        // Roles are server-side only, taken from the seeded ROLE_USER row.
-        // (Assigning a transient Role here would fail to flush.)
         if (user.getRoles() == null || user.getRoles().isEmpty()) {
-            DuelCode_backend.model.Role userRole = roleRepository.findByName("ROLE_USER")
+            Role userRole = roleRepository.findByName("ROLE_USER")
                 .orElseThrow(() -> new IllegalStateException("Default role ROLE_USER is not seeded"));
-            user.setRoles(new java.util.HashSet<>(java.util.Set.of(userRole)));
+            user.setRoles(new HashSet<>(Set.of(userRole)));
         }
-
         return userRepository.save(user);
     }
 
-    /**
-     * Verifies a login OTP. On success: consumes the OTP and returns the user.
-     * The caller is responsible for issuing a JWT/session.
-     */
-    @Transactional(noRollbackFor = InvalidRequestException.class)
+    /** Verifies a login OTP and consumes it. */
     public User verifyLoginOtp(String email, String otp) {
-        email = email.trim().toLowerCase();
-        EmailVerification ev = findActiveOtp(email, EmailVerification.Purpose.LOGIN);
-
-        if (!passwordEncoder.matches(otp, ev.getOtpHash())) {
-            ev.setAttempts(ev.getAttempts() + 1);
-            verificationRepository.save(ev);
-            if (ev.getAttempts() >= MAX_ATTEMPTS) {
-                ev.setConsumedAt(LocalDateTime.now());
-                verificationRepository.save(ev);
-            }
-            throw new InvalidRequestException("Invalid or expired OTP");
-        }
-
+        email = normalize(email);
+        EmailVerification ev = requireActiveOtp(email, EmailVerification.Purpose.LOGIN);
+        verifyCodeOrThrow(ev, otp);
         User user = userRepository.findById(ev.getUserId())
             .orElseThrow(() -> new InvalidRequestException("User account not found"));
-
         if (!user.isActive()) {
             throw new InvalidRequestException("Account is not active");
         }
         if (!user.isEmailVerified()) {
             throw new InvalidRequestException("Email is not verified. Please complete registration first.");
         }
-
-        ev.setConsumedAt(LocalDateTime.now());
-        verificationRepository.save(ev);
-
+        consumeAndAuditSuccess(ev);
         return user;
     }
 
     /**
-     * Resends an OTP for the given email + purpose (after cooldown).
+     * Verifies an EMAIL_CHANGE OTP for the authenticated user id and updates
+     * the user's email only after successful verification.
      */
+    public User verifyEmailChangeOtp(Long userId, String newEmail, String otp) {
+        newEmail = normalize(newEmail);
+        EmailVerification ev = requireActiveOtp(newEmail, EmailVerification.Purpose.EMAIL_CHANGE);
+        if (ev.getUserId() == null || !ev.getUserId().equals(userId)) {
+            recordAudit(ev, OtpVerification.Status.INCORRECT, "OTP does not belong to this account");
+            throw new InvalidRequestException("This verification code is not valid for your account.");
+        }
+        verifyCodeOrThrow(ev, otp);
+        User user = userRepository.findById(userId)
+            .orElseThrow(() -> new InvalidRequestException("User account not found"));
+        userRepository.findByEmail(newEmail).ifPresent(other -> {
+            if (!other.getId().equals(userId)) {
+                throw new InvalidRequestException("Email is already in use by another account.");
+            }
+        });
+        consumeAndAuditSuccess(ev);
+        user.setEmail(newEmail);
+        user.setEmailVerified(true);
+        User saved = userRepository.save(user);
+        return userRepository.findByIdWithRoles(saved.getId()).orElse(saved);
+    }
+
+    /** Resends an OTP for REGISTRATION, LOGIN or PASSWORD_RESET. */
     public void resendOtp(String email, EmailVerification.Purpose purpose) {
-        email = email.trim().toLowerCase();
+        email = normalize(email);
+        if (purpose == EmailVerification.Purpose.EMAIL_CHANGE) {
+            throw new InvalidRequestException("Email change codes must be requested from account settings.");
+        }
         if (purpose == EmailVerification.Purpose.REGISTRATION) {
-            // The pending (unverified) user row already exists at register time,
-            // so only a COMPLETED registration blocks a resend.
-            var existing = userRepository.findByEmail(email);
-            if (existing.isPresent() && existing.get().isEmailVerified()) {
+            User existing = userRepository.findByEmail(email).orElse(null);
+            if (existing == null) {
+                throw new InvalidRequestException("No pending registration found. Please register first.");
+            }
+            if (existing.isEmailVerified()) {
                 throw new InvalidRequestException("Email is already registered");
             }
         } else if (purpose == EmailVerification.Purpose.LOGIN) {
@@ -317,56 +274,104 @@ public class EmailVerificationService {
                 throw new InvalidRequestException("No account found with this email");
             }
         } else if (purpose == EmailVerification.Purpose.PASSWORD_RESET) {
-            if (!userRepository.existsByEmail(email)) {
-                throw new InvalidRequestException("No account found with this email");
+            // Do not reveal whether an account exists.
+            User existing = userRepository.findByEmail(email).orElse(null);
+            if (existing == null || !existing.isActive()) {
+                return;
             }
         }
-
-        // Cooldown check
-        LocalDateTime cooldownCutoff = LocalDateTime.now().minusSeconds(RESEND_COOLDOWN_SECONDS);
-        long recentCount = verificationRepository.countByEmailAndPurposeAndCreatedAtAfter(email, purpose, cooldownCutoff);
-        if (recentCount > 0) {
-            throw new InvalidRequestException("Please wait before requesting another OTP.");
-        }
-
-        // Invalidate previous active OTPs
-        verificationRepository.deleteByEmailAndPurpose(email, purpose);
-
+        enforceCooldown(email, purpose, "Please wait before requesting another OTP.");
+        User user = userRepository.findByEmail(email).orElse(null);
+        Long userId = user == null ? null : user.getId();
         String otp = generateOtp();
         String otpHash = passwordEncoder.encode(otp);
         LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(otpExpirationMinutes);
+        verificationRepository.deleteByEmailAndPurpose(email, purpose);
+        saveChallenge(userId, email, purpose, otp, otpHash, expiresAt);
+        String purposeText = purpose == EmailVerification.Purpose.PASSWORD_RESET
+            ? "password-reset" : purpose.name().toLowerCase(Locale.ROOT);
+        emailService.sendOtp(email, otp, purposeText, expiresAt);
+    }
 
-        // Link the OTP to the pending user so verification can activate it.
-        Long userId = userRepository.findByEmail(email)
-            .map(User::getId)
-            .orElse(null);
+    public List<EmailVerification> listVerificationRecords(String email) {
+        return verificationRepository.findByEmailOrderByCreatedAtDesc(normalize(email));
+    }
 
+    // ---------- helpers ----------
+
+    private void saveChallenge(Long userId, String email, EmailVerification.Purpose purpose,
+                               String otp, String otpHash, LocalDateTime expiresAt) {
         EmailVerification ev = EmailVerification.builder()
             .userId(userId)
             .email(email)
             .otpHash(otpHash)
             .purpose(purpose)
             .expiresAt(expiresAt)
+            .devOtpCode(isDevExposureActive() ? otp : null)
             .build();
         verificationRepository.save(ev);
-
-        emailService.sendOtp(email, otp, purpose.name().toLowerCase(), expiresAt);
     }
 
-    /**
-     * Dev-only: list OTP verification metadata for an email (never plaintext OTPs).
-     * Only meant for local development debugging.
-     */
-    public List<EmailVerification> listVerificationRecords(String email) {
-        return verificationRepository.findByEmailOrderByCreatedAtDesc(email);
+    private void enforceCooldown(String email, EmailVerification.Purpose purpose, String message) {
+        LocalDateTime cooldownCutoff = LocalDateTime.now().minusSeconds(RESEND_COOLDOWN_SECONDS);
+        long recentCount = verificationRepository.countByEmailAndPurposeAndCreatedAtAfter(email, purpose, cooldownCutoff);
+        if (recentCount > 0) {
+            throw new InvalidRequestException(message);
+        }
     }
 
-    // ---------- private helpers ----------
-
-    private EmailVerification findActiveOtp(String email, EmailVerification.Purpose purpose) {
-        LocalDateTime now = LocalDateTime.now();
-        return verificationRepository.findActiveByEmailAndPurpose(email, purpose, now)
+    private EmailVerification requireActiveOtp(String email, EmailVerification.Purpose purpose) {
+        EmailVerification ev = verificationRepository.findTopByEmailAndPurposeOrderByCreatedAtDesc(email, purpose)
             .orElseThrow(() -> new InvalidRequestException("No active OTP found. Please request a new one."));
+        if (ev.isConsumed()) {
+            recordAudit(ev, OtpVerification.Status.REUSED, "OTP already used");
+            throw new InvalidRequestException("This OTP was already used. Please request a new one.");
+        }
+        if (ev.isExpired()) {
+            recordAudit(ev, OtpVerification.Status.EXPIRED, "OTP expired");
+            throw new InvalidRequestException("OTP has expired. Please request a new one.");
+        }
+        if (ev.getAttempts() >= MAX_ATTEMPTS) {
+            ev.setConsumedAt(LocalDateTime.now());
+            verificationRepository.save(ev);
+            recordAudit(ev, OtpVerification.Status.ATTEMPTS_EXCEEDED, "Maximum attempts exceeded");
+            throw new InvalidRequestException("Maximum OTP attempts exceeded. Please request a new one.");
+        }
+        return ev;
+    }
+
+    private void verifyCodeOrThrow(EmailVerification ev, String otp) {
+        boolean matches = otp != null && passwordEncoder.matches(otp, ev.getOtpHash());
+        if (!matches) {
+            ev.setAttempts(ev.getAttempts() + 1);
+            verificationRepository.save(ev);
+            recordAudit(ev, OtpVerification.Status.INCORRECT, "Incorrect OTP");
+            if (ev.getAttempts() >= MAX_ATTEMPTS) {
+                ev.setConsumedAt(LocalDateTime.now());
+                verificationRepository.save(ev);
+                recordAudit(ev, OtpVerification.Status.ATTEMPTS_EXCEEDED, "Maximum attempts exceeded");
+                throw new InvalidRequestException("Maximum OTP attempts exceeded. Please request a new one.");
+            }
+            throw new InvalidRequestException("Invalid OTP. Please check the code and try again.");
+        }
+    }
+
+    private void consumeAndAuditSuccess(EmailVerification ev) {
+        LocalDateTime now = LocalDateTime.now();
+        ev.setVerifiedAt(now);
+        ev.setConsumedAt(now);
+        ev.setDevOtpCode(null);
+        verificationRepository.save(ev);
+        recordAudit(ev, OtpVerification.Status.SUCCESS, null);
+    }
+
+    private void recordAudit(EmailVerification ev, OtpVerification.Status status, String reason) {
+        otpAuditService.record(ev.getId(), ev.getEmail(), ev.getPurpose(), status, reason,
+            status == OtpVerification.Status.SUCCESS ? LocalDateTime.now() : null);
+    }
+
+    private String normalize(String email) {
+        return email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
     }
 
     private boolean isBcrypt(String candidate) {

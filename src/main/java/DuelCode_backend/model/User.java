@@ -47,6 +47,12 @@ public class User {
     @Column(name = "profile_picture", length = 1000)
     private String profilePicture;
 
+    @Column(name = "phone", length = 30)
+    private String phone;
+
+    @Column(name = "address", length = 255)
+    private String address;
+
     /**
      * BCrypt-hashed local password. NULL for OAuth2 (e.g. Google) users, who
      * authenticate via provider tokens and have no local password. NEVER returned

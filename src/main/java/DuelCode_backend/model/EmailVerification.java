@@ -9,11 +9,17 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDateTime;
 
 /**
- * OTP / email verification record.
+ * OTP challenge record (one active challenge per email + purpose).
  *
- * <p>Stores a secure (BCrypt) hash of the OTP, never the plaintext value.
- * Supports REGISTRATION and LOGIN purposes. One active (unconsumed,
- * unexpired) record per email + purpose is enforced by the service layer.
+ * <p>Stores a BCrypt hash of the OTP, never the plaintext value in production.
+ * Supports REGISTRATION, LOGIN, PASSWORD_RESET and EMAIL_CHANGE purposes.
+ * Purpose separation is enforced by every verification method: an OTP created
+ * for one purpose cannot verify another purpose.
+ *
+ * <p>When local development visibility is explicitly enabled (dev/local
+ * profile + otp.dev-exposure.enabled=true), the plaintext code is also stored
+ * in {@link #devOtpCode} for local inspection. That column stays NULL in
+ * production.
  *
  * @see DuelCode_backend.service.EmailVerificationService
  */
@@ -22,7 +28,9 @@ import java.time.LocalDateTime;
     uniqueConstraints = @UniqueConstraint(name = "uk_email_verification_email_purpose", columnNames = {"email", "purpose"}),
     indexes = {
         @Index(name = "idx_email_verification_expires", columnList = "expires_at"),
-        @Index(name = "idx_email_verification_user", columnList = "user_id")
+        @Index(name = "idx_email_verification_user", columnList = "user_id"),
+        @Index(name = "idx_email_verification_lookup", columnList = "email, purpose, consumed_at, expires_at"),
+        @Index(name = "idx_email_verification_status", columnList = "consumed_at")
     })
 @Data
 @Builder
@@ -31,7 +39,7 @@ import java.time.LocalDateTime;
 public class EmailVerification {
 
     public enum Purpose {
-        REGISTRATION, LOGIN, PASSWORD_RESET
+        REGISTRATION, LOGIN, PASSWORD_RESET, EMAIL_CHANGE
     }
 
     @Id
@@ -39,18 +47,17 @@ public class EmailVerification {
     private Long id;
 
     /**
-     * Link to the user when the account already exists (LOGIN, PASSWORD_RESET).
-     * Nullable for REGISTRATION where the account is created only after OTP verification.
+     * Link to the user when the account already exists (LOGIN, PASSWORD_RESET,
+     * EMAIL_CHANGE, and REGISTRATION after the pending user row is created).
      */
     @Column(name = "user_id")
     private Long userId;
 
+    /** For EMAIL_CHANGE this is the NEW email address being verified. */
     @Column(nullable = false, length = 255)
     private String email;
 
-    /**
-     * BCrypt hash of the 6-digit OTP. Never plaintext.
-     */
+    /** BCrypt hash of the 6-digit OTP. Never plaintext in production. */
     @Column(nullable = false, length = 255)
     private String otpHash;
 
@@ -75,28 +82,26 @@ public class EmailVerification {
     @Column(name = "consumed_at")
     private LocalDateTime consumedAt;
 
+    /**
+     * Development-only plaintext OTP for local database inspection.
+     * Always NULL unless a dev/local profile AND otp.dev-exposure.enabled=true.
+     */
+    @Column(name = "dev_otp_code", length = 10)
+    private String devOtpCode;
+
     @PrePersist
     protected void onCreate() {
         this.createdAt = LocalDateTime.now();
     }
 
-    /**
-     * Returns true if the OTP has already been consumed (verified).
-     */
     public boolean isConsumed() {
         return this.consumedAt != null;
     }
 
-    /**
-     * Returns true if the OTP has expired.
-     */
     public boolean isExpired() {
         return LocalDateTime.now().isAfter(this.expiresAt);
     }
 
-    /**
-     * Returns true if the OTP is still valid (not consumed, not expired).
-     */
     public boolean isValid() {
         return !isConsumed() && !isExpired();
     }

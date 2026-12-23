@@ -24,4 +24,11 @@ public class UserUpdateDTO {
 
     @Size(max = 1000, message = "Profile picture URL must not exceed 1000 characters")
     private String profilePicture;
+
+    @Size(max = 30, message = "Phone number must not exceed 30 characters")
+    @jakarta.validation.constraints.Pattern(regexp = "^$|^[0-9+()\\-\\s]{6,30}$", message = "Enter a valid phone number")
+    private String phone;
+
+    @Size(max = 255, message = "Address must not exceed 255 characters")
+    private String address;
 }

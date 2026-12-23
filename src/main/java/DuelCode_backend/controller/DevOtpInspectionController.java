@@ -2,7 +2,9 @@ package DuelCode_backend.controller;
 
 import DuelCode_backend.common.ApiResponse;
 import DuelCode_backend.model.EmailVerification;
+import DuelCode_backend.model.OtpVerification;
 import DuelCode_backend.service.EmailVerificationService;
+import DuelCode_backend.service.OtpAuditService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -13,15 +15,14 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * Dev-only OTP inspection endpoint.
+ * Local-development OTP inspection endpoint.
  *
- * <p>Available ONLY with the {@code dev} profile and only to users with
- * {@code ROLE_ADMIN}. Never exposed in production. Never returns plaintext OTPs
- * or OTP hashes — only verification metadata (timestamps, attempt counts, purpose).
- *
- * <p>This is strictly separated from production authentication logic.
+ * <p>Available ONLY with the dev or local profile for ROLE_ADMIN. The plaintext
+ * code is returned only when otp.dev-exposure.enabled=true is explicitly set
+ * for that local profile; otherwise only metadata is returned. Never enabled
+ * by default in production.
  */
-@Profile("dev")
+@Profile({"dev", "local"})
 @RestController
 @RequestMapping("/api/dev/otp")
 @RequiredArgsConstructor
@@ -29,12 +30,11 @@ import java.util.stream.Collectors;
 public class DevOtpInspectionController {
 
     private final EmailVerificationService emailVerificationService;
+    private final OtpAuditService otpAuditService;
 
-    /**
-     * Lists OTP verification metadata for an email (no plaintext OTPs, no hashes).
-     */
     @GetMapping
     public ApiResponse<List<OtpRecordDto>> listRecords(@RequestParam String email) {
+        boolean exposeCode = emailVerificationService.isDevExposureActive();
         List<EmailVerification> records = emailVerificationService.listVerificationRecords(email);
         List<OtpRecordDto> dtos = records.stream().map(r -> new OtpRecordDto(
             r.getId(),
@@ -48,12 +48,22 @@ public class DevOtpInspectionController {
             r.getAttempts(),
             r.isExpired(),
             r.isConsumed(),
-            r.isValid()
+            r.isValid(),
+            exposeCode && r.getConsumedAt() == null ? r.getDevOtpCode() : null
         )).collect(Collectors.toList());
         return ApiResponse.success(HttpStatus.OK.value(), dtos, "OTP verification metadata for " + email);
     }
 
-    /** DTO for dev OTP inspection — no sensitive OTP data. */
+    @GetMapping("/audit")
+    public ApiResponse<List<AuditRecordDto>> audit(@RequestParam String email) {
+        List<AuditRecordDto> dtos = otpAuditService.findByEmail(email).stream().map(a -> new AuditRecordDto(
+            a.getId(), a.getOtpId(), a.getPurpose() == null ? null : a.getPurpose().name(),
+            a.getStatus().name(), a.getAttemptedAt(), a.getVerifiedAt(), a.getFailureReason()
+        )).collect(Collectors.toList());
+        return ApiResponse.success(HttpStatus.OK.value(), dtos, "OTP verification audit for " + email);
+    }
+
+    /** DTO for dev OTP inspection — no hashes; code only in explicit dev mode. */
     public record OtpRecordDto(
             Long id,
             Long userId,
@@ -66,6 +76,17 @@ public class DevOtpInspectionController {
             int attempts,
             boolean expired,
             boolean consumed,
-            boolean valid
+            boolean valid,
+            String devOtpCode
+    ) {}
+
+    public record AuditRecordDto(
+            Long id,
+            Long otpId,
+            String purpose,
+            String status,
+            java.time.LocalDateTime attemptedAt,
+            java.time.LocalDateTime verifiedAt,
+            String failureReason
     ) {}
 }

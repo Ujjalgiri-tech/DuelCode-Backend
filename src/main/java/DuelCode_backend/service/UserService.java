@@ -51,10 +51,23 @@ public class UserService {
             user.setUsername(newUsername);
         }
         if (dto.getFullName() != null) {
-            user.setFullName(dto.getFullName());
+            String fullName = dto.getFullName().trim();
+            if (fullName.isEmpty()) {
+                throw new InvalidRequestException("Full name cannot be empty");
+            }
+            user.setFullName(fullName);
+        }
+        if (dto.getPhone() != null) {
+            String phone = dto.getPhone().trim();
+            user.setPhone(phone.isEmpty() ? null : phone);
+        }
+        if (dto.getAddress() != null) {
+            String address = dto.getAddress().trim();
+            user.setAddress(address.isEmpty() ? null : address);
         }
         if (dto.getProfilePicture() != null) {
-            user.setProfilePicture(dto.getProfilePicture());
+            String picture = dto.getProfilePicture().trim();
+            user.setProfilePicture(picture.isEmpty() ? null : picture);
         }
         // role, accountStatus, email, googleId are never updatable by the user.
         return UserDTO.from(userRepository.save(user));

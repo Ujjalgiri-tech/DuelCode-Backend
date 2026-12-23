@@ -25,6 +25,9 @@ public class UserDTO {
     private String username;
     private String fullName;
     private String email;
+    private boolean emailVerified;
+    private String phone;
+    private String address;
     private String profilePicture;
     private String role;            // primary role (e.g. ROLE_USER / ROLE_ADMIN)
     private List<String> roles;
@@ -49,6 +52,9 @@ public class UserDTO {
             .username(user.getUsername())
             .fullName(user.getFullName())
             .email(user.getEmail())
+            .emailVerified(user.isEmailVerified())
+            .phone(user.getPhone())
+            .address(user.getAddress())
             .profilePicture(user.getProfilePicture())
             .role(primary)
             .roles(roleNames)

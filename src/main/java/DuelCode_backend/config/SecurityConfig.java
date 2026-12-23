@@ -77,6 +77,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/users/me/preferences").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/users/me/preferences").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/users/exists").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/users/me/avatar").authenticated()
+                .requestMatchers(HttpMethod.DELETE, "/api/users/me/avatar").authenticated()
+                .requestMatchers("/api/users/me/email/**").authenticated()
                 // Admin-only user management
                 .requestMatchers(HttpMethod.GET, "/api/users").hasRole(ROLE_ADMIN)
                 .requestMatchers(HttpMethod.DELETE, "/api/users/**").hasRole(ROLE_ADMIN)

@@ -13,6 +13,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.http.HttpStatus;
 
 @RequestMapping("/api/users")
 @RestController
@@ -22,6 +23,7 @@ public class UserController {
     private final UserService userService;
     private final DuelCode_backend.service.UserPreferenceService userPreferenceService;
     private final DuelCode_backend.repository.UserRepository userRepository;
+    private final DuelCode_backend.service.ProfileImageService profileImageService;
 
     @GetMapping("/me")
     public ApiResponse<UserDTO> me(Authentication authentication) {
@@ -31,6 +33,21 @@ public class UserController {
     @PutMapping("/me")
     public ApiResponse<UserDTO> updateMe(Authentication authentication, @Valid @RequestBody UserUpdateDTO dto) {
         return ApiResponse.success(userService.updateProfile(authentication.getName(), dto));
+    }
+
+    @PostMapping(value = "/me/avatar", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<UserDTO> uploadAvatar(Authentication authentication,
+                                             @RequestParam("file") org.springframework.web.multipart.MultipartFile file) {
+        return ApiResponse.success(HttpStatus.OK.value(),
+            profileImageService.updateAvatar(authentication.getName(), file),
+            "Profile image updated");
+    }
+
+    @DeleteMapping("/me/avatar")
+    public ApiResponse<UserDTO> removeAvatar(Authentication authentication) {
+        return ApiResponse.success(HttpStatus.OK.value(),
+            profileImageService.removeAvatar(authentication.getName()),
+            "Profile image removed");
     }
 
     @GetMapping("/me/preferences")

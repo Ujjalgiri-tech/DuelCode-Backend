@@ -60,3 +60,6 @@ build/
 
 # Local DB backups (never commit)
 scripts/backups/
+
+# Local uploaded profile images (never commit)
+uploads/
