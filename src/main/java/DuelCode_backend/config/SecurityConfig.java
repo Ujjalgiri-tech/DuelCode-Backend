@@ -101,10 +101,15 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/submissions/**").authenticated()
                 // Question bank: read for authenticated users
                 .requestMatchers(HttpMethod.GET, "/api/questions/**").authenticated()
+                // Public landing / Level 1 preview (catalog, public samples, languages)
+                .requestMatchers(HttpMethod.GET, "/api/public/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/code/languages").permitAll()
                 // Languages: read for authenticated users (no Judge0 credentials exposed)
                 .requestMatchers(HttpMethod.GET, "/api/languages/**").authenticated()
                 // Code execution: authenticated + per-user rate limited
                 .requestMatchers(HttpMethod.POST, "/api/code/run").authenticated()
+                // Guest run for public Level 1: custom input only, per-IP rate limited; submit stays protected
+                .requestMatchers(HttpMethod.POST, "/api/code/guest/run").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/code/submit").authenticated()
                 // Challenges / invitations: authenticated
                 .requestMatchers("/api/challenges/**").authenticated()

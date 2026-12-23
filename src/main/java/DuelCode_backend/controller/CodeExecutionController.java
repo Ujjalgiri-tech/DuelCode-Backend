@@ -14,6 +14,7 @@ import DuelCode_backend.service.CodeSubmissionService;
 import DuelCode_backend.service.CodingSessionService;
 import DuelCode_backend.service.ExecutionRateLimiter;
 import DuelCode_backend.service.SubmissionService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.Authentication;
@@ -74,6 +75,18 @@ public class CodeExecutionController {
         return ApiResponse.success(executionService.run(request));
     }
 
+    /**
+     * Guest run for the public Level 1 preview. Custom input only; never judges
+     * hidden tests and never records a submission, progress or XP. Per-IP rate
+     * limited with the same execution limiter. Official submit stays protected.
+     */
+    @PostMapping("/guest/run")
+    public ApiResponse<CodeRunResponse> guestRun(@RequestBody CodeRunRequest request,
+                                                 HttpServletRequest httpRequest) {
+        rateLimiter.checkAndRecord("guest:" + clientKey(httpRequest));
+        return ApiResponse.success(executionService.run(request));
+    }
+
     /** Submit code: judge against the problem's database test cases. */
     @PostMapping("/submit")
     public ApiResponse<CodeSubmitResponse> submit(@RequestBody CodeSubmitRequest request,
@@ -117,5 +130,11 @@ public class CodeExecutionController {
 
     private String userKey(Authentication authentication) {
         return authentication == null ? "anonymous" : authentication.getName();
+    }
+
+    private String clientKey(HttpServletRequest request) {
+        if (request == null) return "unknown";
+        String ip = request.getRemoteAddr();
+        return (ip == null || ip.isBlank()) ? "unknown" : ip;
     }
 }

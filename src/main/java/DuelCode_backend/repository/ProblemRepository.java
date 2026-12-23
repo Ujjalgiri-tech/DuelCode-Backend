@@ -37,4 +37,8 @@ public interface ProblemRepository extends JpaRepository<Problem, Long>, JpaSpec
     List<Problem> findByModuleId(Long moduleId);
 
     List<Problem> findByActiveTrue();
+
+    Optional<Problem> findFirstByActiveTrueAndDifficultyOrderByIdAsc(Difficulty difficulty);
+
+    Optional<Problem> findFirstByActiveTrueOrderByIdAsc();
 }
