@@ -21,6 +21,8 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
 
     Page<Submission> findByProblemId(Long problemId, Pageable pageable);
 
+    Page<Submission> findByUserIdAndProblemId(Long userId, Long problemId, Pageable pageable);
+
     Page<Submission> findByContestId(Long contestId, Pageable pageable);
 
     List<Submission> findByContestId(Long contestId);

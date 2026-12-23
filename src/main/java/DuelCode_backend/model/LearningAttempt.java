@@ -5,6 +5,8 @@ import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
@@ -21,7 +23,9 @@ import java.time.LocalDateTime;
     @UniqueConstraint(name = "uk_learning_attempts_submission", columnNames = "submission_id")
 }, indexes = {
     @Index(name = "idx_learning_attempts_user", columnList = "user_id"),
-    @Index(name = "idx_learning_attempts_problem", columnList = "problem_id")
+    @Index(name = "idx_learning_attempts_problem", columnList = "problem_id"),
+    @Index(name = "idx_learning_attempts_user_created", columnList = "user_id, created_at"),
+    @Index(name = "idx_learning_attempts_session", columnList = "session_id")
 })
 @Data
 @Builder
@@ -35,14 +39,20 @@ public class LearningAttempt {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     private User user;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "problem_id", nullable = false)
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     private Problem problem;
 
     @OneToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "submission_id", nullable = false, unique = true)
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     private Submission submission;
 
     @ManyToOne(fetch = FetchType.LAZY)

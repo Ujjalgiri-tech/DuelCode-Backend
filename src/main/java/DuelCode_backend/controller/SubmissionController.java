@@ -1,12 +1,12 @@
 package DuelCode_backend.controller;
 
 import DuelCode_backend.common.ApiResponse;
+import DuelCode_backend.dto.PageResponse;
 import DuelCode_backend.dto.SubmissionDTO;
 import DuelCode_backend.dto.SubmissionRequest;
 import DuelCode_backend.service.SubmissionService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -29,14 +29,16 @@ public class SubmissionController {
 
     /** Current user's submission history. */
     @GetMapping
-    public ApiResponse<Page<SubmissionDTO>> history(Authentication authentication, Pageable pageable) {
-        return ApiResponse.success(submissionService.getSubmissionHistory(authentication.getName(), pageable));
+    public ApiResponse<PageResponse<SubmissionDTO>> history(Authentication authentication, Pageable pageable) {
+        return ApiResponse.success(PageResponse.from(
+            submissionService.getSubmissionHistory(authentication.getName(), pageable)));
     }
 
     /** Current user's submission history (alias matching /api/submissions/history). */
     @GetMapping("/history")
-    public ApiResponse<Page<SubmissionDTO>> historyAlias(Authentication authentication, Pageable pageable) {
-        return ApiResponse.success(submissionService.getSubmissionHistory(authentication.getName(), pageable));
+    public ApiResponse<PageResponse<SubmissionDTO>> historyAlias(Authentication authentication, Pageable pageable) {
+        return ApiResponse.success(PageResponse.from(
+            submissionService.getSubmissionHistory(authentication.getName(), pageable)));
     }
 
     /** Current user's accepted submissions (solved questions). */
@@ -54,19 +56,20 @@ public class SubmissionController {
 
     /** A user's submissions. Owner or admin. */
     @GetMapping("/user/{userId}")
-    public ApiResponse<Page<SubmissionDTO>> getUserSubmissions(@PathVariable Long userId,
-                                                               Authentication authentication,
-                                                               Pageable pageable) {
-        return ApiResponse.success(
-            submissionService.getUserSubmissions(userId, pageable, isAdmin(authentication), authentication.getName()));
+    public ApiResponse<PageResponse<SubmissionDTO>> getUserSubmissions(@PathVariable Long userId,
+                                                                       Authentication authentication,
+                                                                       Pageable pageable) {
+        return ApiResponse.success(PageResponse.from(
+            submissionService.getUserSubmissions(userId, pageable, isAdmin(authentication), authentication.getName())));
     }
 
     /** Admin: all submissions for a problem. */
     @GetMapping("/problem/{problemId}")
-    public ApiResponse<Page<SubmissionDTO>> getProblemSubmissions(@PathVariable Long problemId,
-                                                                  Authentication authentication,
-                                                                  Pageable pageable) {
-        return ApiResponse.success(submissionService.getProblemSubmissions(problemId, pageable, isAdmin(authentication)));
+    public ApiResponse<PageResponse<SubmissionDTO>> getProblemSubmissions(@PathVariable Long problemId,
+                                                                          Authentication authentication,
+                                                                          Pageable pageable) {
+        return ApiResponse.success(PageResponse.from(
+            submissionService.getProblemSubmissions(problemId, pageable, isAdmin(authentication))));
     }
 
     private boolean isAdmin(Authentication authentication) {

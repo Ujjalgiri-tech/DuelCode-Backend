@@ -159,6 +159,65 @@ public class EmailVerificationService {
     }
 
     /**
+     * Creates a password-reset OTP. Silently does nothing when the email does
+     * not belong to an active account (prevents account enumeration) or when
+     * a recent OTP was sent (resend cooldown).
+     */
+    public void createPasswordResetOtp(String email) {
+        email = email.trim().toLowerCase();
+        User user = userRepository.findByEmail(email).orElse(null);
+        if (user == null || !user.isActive()) {
+            return;
+        }
+        LocalDateTime cooldownCutoff = LocalDateTime.now().minusSeconds(RESEND_COOLDOWN_SECONDS);
+        long recentCount = verificationRepository.countByEmailAndPurposeAndCreatedAtAfter(
+            email, EmailVerification.Purpose.PASSWORD_RESET, cooldownCutoff);
+        if (recentCount > 0) {
+            return;
+        }
+        verificationRepository.deleteByEmailAndPurpose(email, EmailVerification.Purpose.PASSWORD_RESET);
+
+        String otp = generateOtp();
+        String otpHash = passwordEncoder.encode(otp);
+        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(otpExpirationMinutes);
+        verificationRepository.save(EmailVerification.builder()
+            .userId(user.getId())
+            .email(email)
+            .otpHash(otpHash)
+            .purpose(EmailVerification.Purpose.PASSWORD_RESET)
+            .expiresAt(expiresAt)
+            .build());
+        emailService.sendOtp(email, otp, "password-reset", expiresAt);
+    }
+
+    /**
+     * Verifies a password-reset OTP and consumes it. Returns the matching
+     * active user; the caller updates the password.
+     */
+    @Transactional(noRollbackFor = InvalidRequestException.class)
+    public User verifyPasswordResetOtp(String email, String otp) {
+        email = email.trim().toLowerCase();
+        EmailVerification ev = findActiveOtp(email, EmailVerification.Purpose.PASSWORD_RESET);
+        if (!passwordEncoder.matches(otp, ev.getOtpHash())) {
+            ev.setAttempts(ev.getAttempts() + 1);
+            verificationRepository.save(ev);
+            if (ev.getAttempts() >= MAX_ATTEMPTS) {
+                ev.setConsumedAt(LocalDateTime.now());
+                verificationRepository.save(ev);
+            }
+            throw new InvalidRequestException("Invalid or expired OTP");
+        }
+        User user = userRepository.findById(ev.getUserId())
+            .orElseThrow(() -> new InvalidRequestException("User account not found"));
+        if (!user.isActive()) {
+            throw new InvalidRequestException("Account is not active");
+        }
+        ev.setConsumedAt(LocalDateTime.now());
+        verificationRepository.save(ev);
+        return user;
+    }
+
+    /**
      * Verifies a registration OTP. On success: marks email verified, activates
      * the account, assigns ROLE_USER, hashes the password if not already, and
      * consumes the OTP record.
@@ -254,6 +313,10 @@ public class EmailVerificationService {
                 throw new InvalidRequestException("Email is already registered");
             }
         } else if (purpose == EmailVerification.Purpose.LOGIN) {
+            if (!userRepository.existsByEmail(email)) {
+                throw new InvalidRequestException("No account found with this email");
+            }
+        } else if (purpose == EmailVerification.Purpose.PASSWORD_RESET) {
             if (!userRepository.existsByEmail(email)) {
                 throw new InvalidRequestException("No account found with this email");
             }

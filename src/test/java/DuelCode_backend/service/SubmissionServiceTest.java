@@ -32,10 +32,11 @@ class SubmissionServiceTest {
     @Mock DuelCode_backend.judge0.service.Judge0Service judge0Service;
     @Mock LanguageService languageService;
     @Mock ExecutionRateLimiter rateLimiter;
+    @Mock LevelService levelService;
 
     private SubmissionService service() {
         return new SubmissionService(submissionRepository, userRepository, submissionPersister, submissionProcessor,
-            problemRepository, testCaseRepository, submissionResultRepository, judge0Service, languageService, rateLimiter);
+            problemRepository, testCaseRepository, submissionResultRepository, judge0Service, languageService, rateLimiter, levelService);
     }
 
     private Submission submission(long id, long userId) {

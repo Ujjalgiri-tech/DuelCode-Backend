@@ -3,6 +3,7 @@ package DuelCode_backend.controller;
 import DuelCode_backend.common.ApiResponse;
 import DuelCode_backend.dto.ContestDTO;
 import DuelCode_backend.dto.ContestRequest;
+import DuelCode_backend.dto.PageResponse;
 import DuelCode_backend.Enum.ContestStatus;
 import DuelCode_backend.service.ContestService;
 import jakarta.validation.Valid;
@@ -22,10 +23,10 @@ public class ContestController {
     private final ContestService contestService;
 
     @GetMapping
-    public ApiResponse<Page<ContestDTO>> list(@RequestParam(required = false) ContestStatus status, Pageable pageable) {
-        return ApiResponse.success(status == null
+    public ApiResponse<PageResponse<ContestDTO>> list(@RequestParam(required = false) ContestStatus status, Pageable pageable) {
+        return ApiResponse.success(PageResponse.from(status == null
             ? contestService.getContests(pageable)
-            : contestService.getContestsByStatus(status, pageable));
+            : contestService.getContestsByStatus(status, pageable)));
     }
 
     @GetMapping("/{id}")

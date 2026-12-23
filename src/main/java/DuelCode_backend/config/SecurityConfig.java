@@ -65,6 +65,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/auth/request-login-otp").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/verify-login-otp").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/refresh").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/forgot-password").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/reset-password").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/oauth2/exchange").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/change-password-on-first-login").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/auth/change-password").authenticated()
@@ -133,6 +136,7 @@ public class SecurityConfig {
             .securityMatcher("/oauth2/**", "/login/oauth2/**")
             .csrf(csrf -> csrf.disable())
             .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+            .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
             .oauth2Login(oauth2 -> oauth2
                 .userInfoEndpoint(ui -> ui.userService(customOAuth2UserService))
                 .successHandler(oAuth2AuthenticationSuccessHandler)

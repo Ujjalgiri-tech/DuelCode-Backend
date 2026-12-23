@@ -16,6 +16,8 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "topic_skills", uniqueConstraints = {
     @UniqueConstraint(name = "uk_topic_skills_user_module", columnNames = {"user_id", "module_id"})
+}, indexes = {
+    @Index(name = "idx_topic_skills_module", columnList = "module_id")
 })
 @Data
 @Builder

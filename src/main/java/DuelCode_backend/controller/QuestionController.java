@@ -1,6 +1,7 @@
 package DuelCode_backend.controller;
 
 import DuelCode_backend.common.ApiResponse;
+import DuelCode_backend.dto.PageResponse;
 import DuelCode_backend.dto.ProblemDTO;
 import DuelCode_backend.dto.TestCaseDTO;
 import DuelCode_backend.Enum.Difficulty;
@@ -33,7 +34,7 @@ public class QuestionController {
     private final TestCaseService testCaseService;
 
     @GetMapping
-    public ApiResponse<Page<ProblemDTO>> list(
+    public ApiResponse<PageResponse<ProblemDTO>> list(
         @RequestParam(defaultValue = "0") int page,
         @RequestParam(defaultValue = "20") int size,
         @RequestParam(defaultValue = "id,asc") String sort,
@@ -42,7 +43,7 @@ public class QuestionController {
         @RequestParam(required = false) Long moduleId) {
         int safeSize = Math.min(Math.max(size, 1), 200);
         Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize, parseSort(sort));
-        return ApiResponse.success(problemService.getQuestions(pageable, difficulty, title, moduleId));
+        return ApiResponse.success(PageResponse.from(problemService.getQuestions(pageable, difficulty, title, moduleId)));
     }
 
     @GetMapping("/{id}")
@@ -56,7 +57,7 @@ public class QuestionController {
     }
 
     @GetMapping("/module/{moduleId}")
-    public ApiResponse<Page<ProblemDTO>> byModule(
+    public ApiResponse<PageResponse<ProblemDTO>> byModule(
         @PathVariable Long moduleId,
         @RequestParam(defaultValue = "0") int page,
         @RequestParam(defaultValue = "20") int size,
@@ -64,7 +65,7 @@ public class QuestionController {
         @RequestParam(required = false) Difficulty difficulty) {
         int safeSize = Math.min(Math.max(size, 1), 200);
         Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize, parseSort(sort));
-        return ApiResponse.success(problemService.getQuestions(pageable, difficulty, null, moduleId));
+        return ApiResponse.success(PageResponse.from(problemService.getQuestions(pageable, difficulty, null, moduleId)));
     }
 
     /** Public sample test cases only (never hidden). */

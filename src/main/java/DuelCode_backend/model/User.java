@@ -6,6 +6,8 @@ import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
@@ -17,6 +19,8 @@ import java.util.Set;
     @UniqueConstraint(name = "uk_users_email", columnNames = "email"),
     @UniqueConstraint(name = "uk_users_google_id", columnNames = "google_id"),
     @UniqueConstraint(name = "uk_users_username", columnNames = "username")
+}, indexes = {
+    @Index(name = "idx_users_account_status", columnList = "account_status")
 })
 @Data
 @Builder
@@ -77,6 +81,8 @@ public class User {
         uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "role_id"})
     )
     @Builder.Default
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     private Set<Role> roles = new HashSet<>();
 
     @Enumerated(EnumType.STRING)

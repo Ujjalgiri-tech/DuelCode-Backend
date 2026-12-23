@@ -29,10 +29,11 @@ class SubmissionProcessorTest {
     @Mock Judge0Service judge0Service;
     @Mock LanguageService languageService;
     @Mock AdaptiveLearningService adaptiveLearningService;
+    @Mock LevelService levelService;
 
     private SubmissionProcessor processor() {
         return new SubmissionProcessor(submissionRepository, testCaseRepository, submissionResultRepository,
-            judge0Service, languageService, adaptiveLearningService);
+            judge0Service, languageService, adaptiveLearningService, levelService);
     }
 
     private Submission pending() {

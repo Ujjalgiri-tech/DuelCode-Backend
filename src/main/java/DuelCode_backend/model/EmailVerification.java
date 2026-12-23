@@ -19,7 +19,11 @@ import java.time.LocalDateTime;
  */
 @Entity
 @Table(name = "email_verification",
-    uniqueConstraints = @UniqueConstraint(name = "uk_email_verification_email_purpose", columnNames = {"email", "purpose"}))
+    uniqueConstraints = @UniqueConstraint(name = "uk_email_verification_email_purpose", columnNames = {"email", "purpose"}),
+    indexes = {
+        @Index(name = "idx_email_verification_expires", columnList = "expires_at"),
+        @Index(name = "idx_email_verification_user", columnList = "user_id")
+    })
 @Data
 @Builder
 @NoArgsConstructor

@@ -4,16 +4,21 @@ import DuelCode_backend.common.ApiResponse;
 import DuelCode_backend.dto.AuthResponse;
 import DuelCode_backend.dto.ChangePasswordRequest;
 import DuelCode_backend.dto.FirstLoginChangePasswordRequest;
+import DuelCode_backend.dto.ForgotPasswordRequest;
 import DuelCode_backend.dto.LoginRequest;
+import DuelCode_backend.dto.OAuth2ExchangeRequest;
 import DuelCode_backend.dto.OtpLoginRequest;
 import DuelCode_backend.dto.OtpVerifyRequest;
-import DuelCode_backend.dto.RegisterRequest;
 import DuelCode_backend.dto.RefreshTokenRequest;
+import DuelCode_backend.dto.RegisterRequest;
 import DuelCode_backend.dto.ResendOtpRequest;
+import DuelCode_backend.dto.ResetPasswordRequest;
 import DuelCode_backend.dto.UserDTO;
+import DuelCode_backend.exception.InvalidRequestException;
 import DuelCode_backend.exception.ResourceNotFoundException;
 import DuelCode_backend.model.User;
 import DuelCode_backend.repository.UserRepository;
+import DuelCode_backend.security.OAuth2HandoffService;
 import DuelCode_backend.service.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -29,6 +34,7 @@ public class AuthController {
 
     private final AuthService authService;
     private final UserRepository userRepository;
+    private final OAuth2HandoffService oAuth2HandoffService;
 
     /** Logout / token invalidation. Revokes the presented JWT by blacklisting its JTI. */
     @PostMapping("/logout")
@@ -60,7 +66,7 @@ public class AuthController {
         return ApiResponse.success(HttpStatus.OK.value(), response, "Email verified. Account activated and logged in.");
     }
 
-    /** Resend an OTP for registration or login (respects cooldown). */
+    /** Resend an OTP for registration, login or password reset (respects cooldown). */
     @PostMapping("/resend-otp")
     public ApiResponse<Void> resendOtp(@Valid @RequestBody ResendOtpRequest request) {
         authService.resendOtp(request.getEmail(), request.getPurpose());
@@ -91,6 +97,36 @@ public class AuthController {
     public ApiResponse<AuthResponse> verifyLoginOtp(@Valid @RequestBody OtpVerifyRequest request) {
         AuthResponse response = authService.verifyLoginOtp(request.getEmail(), request.getOtp());
         return ApiResponse.success(HttpStatus.OK.value(), response, "OTP verified. Logged in.");
+    }
+
+    /** Step 1 of password reset: sends a reset OTP when an active account exists. */
+    @PostMapping("/forgot-password")
+    public ApiResponse<Void> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        authService.requestPasswordReset(request.getEmail());
+        return ApiResponse.success(HttpStatus.OK.value(), null,
+            "If an account exists for this email, a reset code has been sent.");
+    }
+
+    /** Step 2 of password reset: verify OTP and set the new password. */
+    @PostMapping("/reset-password")
+    public ApiResponse<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        authService.resetPassword(request);
+        return ApiResponse.success(HttpStatus.OK.value(), null,
+            "Password reset successful. You can now sign in with your new password.");
+    }
+
+    /**
+     * Exchange a single-use OAuth2 handoff code (issued by the OAuth2 success
+     * handler) for the DuelCode JWT + user profile. The code is removed on
+     * first use, so replays are rejected.
+     */
+    @PostMapping("/oauth2/exchange")
+    public ApiResponse<AuthResponse> exchangeOAuth2Code(@Valid @RequestBody OAuth2ExchangeRequest request) {
+        String jwt = oAuth2HandoffService.consume(request.getCode());
+        if (jwt == null) {
+            throw new InvalidRequestException("Invalid or expired sign-in code");
+        }
+        return ApiResponse.success(authService.authenticateOAuth2HandoffToken(jwt));
     }
 
     /** Refresh an access token. */

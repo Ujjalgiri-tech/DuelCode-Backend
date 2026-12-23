@@ -1,12 +1,13 @@
 package DuelCode_backend.controller;
 
 import DuelCode_backend.common.ApiResponse;
+import DuelCode_backend.dto.PageResponse;
+import DuelCode_backend.dto.UserDTO;
 import DuelCode_backend.model.ChallengeInvitation;
 import DuelCode_backend.model.User;
 import DuelCode_backend.repository.ChallengeInvitationRepository;
 import DuelCode_backend.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -16,7 +17,7 @@ import java.util.Map;
 
 /**
  * Challenge invitations (1v1). Authenticated users send/receive invitations,
- * accept or reject. Admin role NOT required. No fake online users / fake data.
+ * accept or reject. All results use stable pagination DTOs / user DTOs.
  */
 @RequestMapping("/api/challenges")
 @RestController
@@ -27,15 +28,15 @@ public class ChallengeController {
     private final UserRepository userRepository;
 
     @GetMapping("/invitations")
-    public ApiResponse<Page<ChallengeInvitation>> received(Authentication authentication, Pageable pageable) {
+    public ApiResponse<PageResponse<ChallengeInvitation>> received(Authentication authentication, Pageable pageable) {
         Long userId = resolveUserId(authentication);
-        return ApiResponse.success(invitationRepository.findByInviteeId(userId, pageable));
+        return ApiResponse.success(PageResponse.from(invitationRepository.findByInviteeId(userId, pageable)));
     }
 
     @GetMapping("/invitations/sent")
-    public ApiResponse<Page<ChallengeInvitation>> sent(Authentication authentication, Pageable pageable) {
+    public ApiResponse<PageResponse<ChallengeInvitation>> sent(Authentication authentication, Pageable pageable) {
         Long userId = resolveUserId(authentication);
-        return ApiResponse.success(invitationRepository.findByInviterId(userId, pageable));
+        return ApiResponse.success(PageResponse.from(invitationRepository.findByInviterId(userId, pageable)));
     }
 
     @PostMapping("/invitations")
@@ -56,9 +57,6 @@ public class ChallengeController {
         }
         ChallengeInvitation.ChallengeInvitationBuilder b = ChallengeInvitation.builder()
             .inviter(inviter).invitee(invitee).title((String) body.getOrDefault("title", "Challenge"));
-        if (body.get("problemId") != null) {
-            // link problem without loading entity details
-        }
         ChallengeInvitation saved = invitationRepository.save(b.build());
         return ApiResponse.success(HttpStatus.CREATED.value(), saved, "Invitation sent");
     }
@@ -87,10 +85,11 @@ public class ChallengeController {
         return ApiResponse.success(invitationRepository.save(inv));
     }
 
-    /** Available developers (active users) for sending invitations. No fake online users. */
+    /** Active users for invitations (safe UserDTO, never entities/passwords). */
     @GetMapping("/developers")
-    public ApiResponse<Page<User>> availableDevelopers(Pageable pageable) {
-        return ApiResponse.success(userRepository.findAllWithRoles(pageable));
+    public ApiResponse<PageResponse<UserDTO>> availableDevelopers(Pageable pageable) {
+        return ApiResponse.success(PageResponse.from(
+            userRepository.findAllWithRoles(pageable).map(UserDTO::from)));
     }
 
     private Long resolveUserId(Authentication authentication) {

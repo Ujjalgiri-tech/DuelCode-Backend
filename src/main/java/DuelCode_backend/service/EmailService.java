@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -55,6 +56,7 @@ public class EmailService {
      * @param purpose   human-readable purpose for the email subject
      * @param expiresAt when the OTP expires
      */
+    @Async("mailExecutor")
     public void sendOtp(String email, String otp, String purpose, LocalDateTime expiresAt) {
         if (smtpConfigured()) {
             sendSmtpOtp(email, otp, purpose, expiresAt);

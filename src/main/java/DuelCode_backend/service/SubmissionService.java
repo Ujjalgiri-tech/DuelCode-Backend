@@ -22,6 +22,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -43,12 +44,14 @@ public class SubmissionService {
     private final Judge0Service judge0Service;
     private final LanguageService languageService;
     private final ExecutionRateLimiter rateLimiter;
+    private final LevelService levelService;
 
     /**
      * Submit source code. Validates problem/language/contest; saves PENDING;
      * kicks off ASYNCHRONOUS Judge0 evaluation. Returns immediately.
      * Execution results are NOT trusted from the frontend.
      */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public SubmissionDTO submit(String userEmail, SubmissionRequest request) {
         rateLimiter.checkAndRecord(userEmail);
         Long submissionId = submissionPersister.persistPending(userEmail, request);
@@ -100,6 +103,11 @@ public class SubmissionService {
             submission.setExecutionStatus(ExecutionStatus.FAILED);
         }
         submission = submissionRepository.save(submission);
+        try {
+            levelService.evaluateSubmission(submission);
+        } catch (Exception ignored) {
+            // Level progression is derived data; never fail the submission result.
+        }
         return SubmissionDTO.from(submission, true);
     }
 

@@ -9,6 +9,8 @@ import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
@@ -19,7 +21,9 @@ import java.time.LocalDateTime;
     @Index(name = "idx_submissions_problem", columnList = "problem_id"),
     @Index(name = "idx_submissions_verdict", columnList = "verdict"),
     @Index(name = "idx_submissions_contest", columnList = "contest_id"),
-    @Index(name = "idx_submissions_submitted_at", columnList = "submitted_at")
+    @Index(name = "idx_submissions_submitted_at", columnList = "submitted_at"),
+    @Index(name = "idx_submissions_user_submitted", columnList = "user_id, submitted_at"),
+    @Index(name = "idx_submissions_problem_verdict", columnList = "problem_id, verdict")
 })
 @Data
 @Builder
@@ -33,14 +37,20 @@ public class Submission {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     private User user; // userId
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "problem_id", nullable = false)
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     private Problem problem; // problemId
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "contest_id")
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     private Contest contest; // optional contest context
 
     @Column(name = "source_code", nullable = false, columnDefinition = "TEXT")

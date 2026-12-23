@@ -11,6 +11,7 @@ import DuelCode_backend.repository.ProblemRepository;
 import DuelCode_backend.repository.SubmissionRepository;
 import DuelCode_backend.repository.UserRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -39,7 +40,9 @@ public class SubmissionPersister {
         this.contestRepository = contestRepository;
     }
 
-    @Transactional
+    // REQUIRES_NEW guarantees the PENDING row is committed before the async
+    // evaluator is dispatched (the async worker must be able to read it).
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Long persistPending(String userEmail, SubmissionRequest request) {
         User user = userRepository.findByEmail(userEmail)
             .orElseThrow(() -> new ResourceNotFoundException("User not found with email: " + userEmail));

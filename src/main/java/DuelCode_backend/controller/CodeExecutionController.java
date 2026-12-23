@@ -1,109 +1,118 @@
 package DuelCode_backend.controller;
 
 import DuelCode_backend.common.ApiResponse;
-import DuelCode_backend.dto.CodeExecutionRequest;
-import DuelCode_backend.dto.CodeExecutionResponse;
+import DuelCode_backend.dto.CodeRunRequest;
+import DuelCode_backend.dto.CodeRunResponse;
+import DuelCode_backend.dto.CodeSubmitRequest;
+import DuelCode_backend.dto.CodeSubmitResponse;
+import DuelCode_backend.dto.CodingSessionDTO;
+import DuelCode_backend.dto.CodingSessionRequest;
+import DuelCode_backend.dto.PageResponse;
 import DuelCode_backend.dto.SubmissionDTO;
-import DuelCode_backend.dto.SubmitSolutionRequest;
-import DuelCode_backend.judge0.dto.Judge0SubmissionResponse;
-import DuelCode_backend.judge0.service.Judge0Service;
+import DuelCode_backend.service.CodeExecutionService;
+import DuelCode_backend.service.CodeSubmissionService;
+import DuelCode_backend.service.CodingSessionService;
 import DuelCode_backend.service.ExecutionRateLimiter;
-import DuelCode_backend.service.LanguageService;
 import DuelCode_backend.service.SubmissionService;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Map;
 
 /**
- * Code execution API. ALL execution goes through Judge0 on the backend; no
- * source is ever executed on this server. Judge0 credentials stay backend-only.
- * Submitted code is untrusted; sandboxed by Judge0; CPU/memory limited;
- * per-user rate limited; requires authentication.
+ * Code execution API backed by OnlineCompiler.io.
+ *
+ * <ul>
+ *   <li>POST /api/code/run - run against custom input only (never hidden tests)</li>
+ *   <li>POST /api/code/submit - judge against database test cases, save result</li>
+ *   <li>GET  /api/code/languages - executable languages + configured compilers</li>
+ *   <li>GET  /api/code/submissions/{id} - owner/admin submission detail</li>
+ *   <li>GET  /api/code/problems/{problemId}/submissions - own history for a problem</li>
+ *   <li>GET/POST /api/code/sessions - coding timer persistence</li>
+ * </ul>
+ *
+ * All endpoints require authentication (Spring Security) and run/submit are
+ * per-user rate limited. Source code is never executed on this server and the
+ * provider API key never leaves the backend.
  */
 @RestController
 @RequestMapping("/api/code")
 public class CodeExecutionController {
 
-    /** Clamp request-specified limits to safe maxima. */
-    private static final double MAX_TIME_LIMIT_SECONDS = 30.0;
-    private static final int MAX_MEMORY_LIMIT_MB = 1024;
-    private static final double DEFAULT_TIME_LIMIT_SECONDS = 5.0;
-    private static final int DEFAULT_MEMORY_LIMIT_KB = 256 * 1024;
-
-    private final Judge0Service judge0Service;
-    private final LanguageService languageService;
-    private final SubmissionService submissionService;
+    private final CodeExecutionService executionService;
+    private final CodeSubmissionService submissionService;
+    private final CodingSessionService sessionService;
+    private final SubmissionService legacySubmissionService;
     private final ExecutionRateLimiter rateLimiter;
 
-    public CodeExecutionController(Judge0Service judge0Service,
-                                   LanguageService languageService,
-                                   SubmissionService submissionService,
+    public CodeExecutionController(CodeExecutionService executionService,
+                                   CodeSubmissionService submissionService,
+                                   CodingSessionService sessionService,
+                                   SubmissionService legacySubmissionService,
                                    ExecutionRateLimiter rateLimiter) {
-        this.judge0Service = judge0Service;
-        this.languageService = languageService;
+        this.executionService = executionService;
         this.submissionService = submissionService;
+        this.sessionService = sessionService;
+        this.legacySubmissionService = legacySubmissionService;
         this.rateLimiter = rateLimiter;
     }
 
-    /**
-     * Run Code: execute source against CUSTOM INPUT only. Does NOT reveal or
-     * run hidden question test cases. Returns actual Judge0 result.
-     */
+    /** Supported languages for the code workspace (OnlineCompiler-backed). */
+    @GetMapping("/languages")
+    public ApiResponse<List<Map<String, Object>>> languages() {
+        return ApiResponse.success(executionService.availableLanguages());
+    }
+
+    /** Run code with custom input only. Does not judge hidden tests. */
     @PostMapping("/run")
-    public ApiResponse<CodeExecutionResponse> run(@Valid @RequestBody CodeExecutionRequest request,
+    public ApiResponse<CodeRunResponse> run(@RequestBody CodeRunRequest request,
+                                            Authentication authentication) {
+        rateLimiter.checkAndRecord(userKey(authentication));
+        return ApiResponse.success(executionService.run(request));
+    }
+
+    /** Submit code: judge against the problem's database test cases. */
+    @PostMapping("/submit")
+    public ApiResponse<CodeSubmitResponse> submit(@RequestBody CodeSubmitRequest request,
                                                   Authentication authentication) {
         rateLimiter.checkAndRecord(userKey(authentication));
-        int languageId = languageService.validateSupportedLanguageId(request.getLanguageId());
-
-        double timeLimit = clampTime(request.getTimeLimitSeconds());
-        int memoryKb = clampMemoryKb(request.getMemoryLimitMb());
-
-        Judge0SubmissionResponse result = judge0Service.executeOnce(
-            request.getSourceCode(), languageId, request.getInput(), timeLimit, memoryKb);
-
-        return ApiResponse.success(toResponse(result, languageId));
+        return ApiResponse.success(submissionService.submit(userKey(authentication), request));
     }
 
-    /**
-     * Submit Solution: validate question + language; run against ALL visible +
-     * hidden test cases; return final verdict + passed/total; store history.
-     * Hidden test inputs/expected outputs are NEVER returned.
-     */
-    @PostMapping("/submit")
-    public ApiResponse<SubmissionDTO> submit(@Valid @RequestBody SubmitSolutionRequest request,
-                                             Authentication authentication) {
-        rateLimiter.checkAndRecord(userKey(authentication));
-        String email = authentication == null ? null : authentication.getName();
-        return ApiResponse.success(submissionService.submitSolution(email, request));
+    /** Submission detail. Owner or admin only. */
+    @GetMapping("/submissions/{submissionId}")
+    public ApiResponse<SubmissionDTO> getSubmission(@PathVariable Long submissionId,
+                                                    Authentication authentication) {
+        boolean admin = authentication != null && authentication.getAuthorities().stream()
+            .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+        return ApiResponse.success(legacySubmissionService.getSubmission(
+            submissionId, userKey(authentication), admin));
     }
 
-    private CodeExecutionResponse toResponse(Judge0SubmissionResponse r, Integer languageId) {
-        return CodeExecutionResponse.builder()
-            .token(r.getToken())
-            .stdout(r.getStdout())
-            .stderr(r.getStderr())
-            .compileOutput(r.getCompileOutput())
-            .statusId(r.getStatus() == null ? null : r.getStatus().getId())
-            .status(r.getStatus() == null ? null : r.getStatus().getDescription())
-            .time(r.getTime())
-            .memory(r.getMemory())
-            .languageId(r.getLanguageId() != null ? r.getLanguageId() : languageId)
-            .message(r.getMessage())
-            .build();
+    /** Current user's submissions for one problem (paginated). */
+    @GetMapping("/problems/{problemId}/submissions")
+    public ApiResponse<PageResponse<SubmissionDTO>> problemSubmissions(@PathVariable Long problemId,
+                                                                      Authentication authentication,
+                                                                      Pageable pageable) {
+        return ApiResponse.success(PageResponse.from(
+            submissionService.getProblemSubmissions(userKey(authentication), problemId, pageable)));
     }
 
-    private double clampTime(Double requested) {
-        if (requested == null || requested <= 0) return DEFAULT_TIME_LIMIT_SECONDS;
-        return Math.min(requested, MAX_TIME_LIMIT_SECONDS);
+    /** Load the saved coding timer session for a problem (or null). */
+    @GetMapping("/sessions/{problemId}")
+    public ApiResponse<CodingSessionDTO> getSession(@PathVariable Long problemId,
+                                                    Authentication authentication) {
+        return ApiResponse.success(sessionService.getSession(userKey(authentication), problemId));
     }
 
-    private int clampMemoryKb(Integer memoryLimitMb) {
-        if (memoryLimitMb == null || memoryLimitMb <= 0) return DEFAULT_MEMORY_LIMIT_KB;
-        int mb = Math.min(memoryLimitMb, MAX_MEMORY_LIMIT_MB);
-        return mb * 1024;
+    /** Sync the coding timer session (one row per user+problem). */
+    @PostMapping("/sessions/sync")
+    public ApiResponse<CodingSessionDTO> syncSession(@Valid @RequestBody CodingSessionRequest request,
+                                                     Authentication authentication) {
+        return ApiResponse.success(sessionService.sync(userKey(authentication), request));
     }
 
     private String userKey(Authentication authentication) {

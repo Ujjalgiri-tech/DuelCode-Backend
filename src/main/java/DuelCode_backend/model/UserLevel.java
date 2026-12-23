@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
@@ -15,8 +17,10 @@ import java.time.LocalDateTime;
  */
 @Entity
 @Table(name = "user_levels", uniqueConstraints = {
-    @UniqueConstraint(name = "uk_user_levels_user_level", columnNames = {"user_id", "level_number"}),
-    @UniqueConstraint(name = "uk_user_levels_level_user", columnNames = {"level_number", "user_id"})
+    @UniqueConstraint(name = "uk_user_levels_user_level", columnNames = {"user_id", "level_number"})
+}, indexes = {
+    @Index(name = "idx_user_levels_user_status", columnList = "user_id, level_status"),
+    @Index(name = "idx_user_levels_question", columnList = "question_id")
 })
 @Data
 @Builder
@@ -30,6 +34,8 @@ public class UserLevel {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     private User user;
 
     @Column(nullable = false)
@@ -37,6 +43,8 @@ public class UserLevel {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "question_id")
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     private Problem question;
 
     private String difficulty; // EASY, MEDIUM, HARD as string

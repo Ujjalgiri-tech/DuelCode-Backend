@@ -1,397 +1,167 @@
 package DuelCode_backend.controller;
 
 import DuelCode_backend.common.ApiResponse;
-import DuelCode_backend.dto.*;
-import DuelCode_backend.Enum.LevelStatus;
-import DuelCode_backend.Enum.LearningLevel;
-import DuelCode_backend.exception.ResourceNotFoundException;
+import DuelCode_backend.dto.AssessmentStartDTO;
+import DuelCode_backend.dto.CodeExecutionRequest;
+import DuelCode_backend.dto.CodeExecutionResponse;
+import DuelCode_backend.dto.LevelDetailDTO;
+import DuelCode_backend.dto.LevelMapDTO;
+import DuelCode_backend.dto.LevelResultDTO;
+import DuelCode_backend.dto.SubmissionDTO;
+import DuelCode_backend.dto.SubmissionRequest;
+import DuelCode_backend.dto.SubmitSolutionRequest;
 import DuelCode_backend.exception.InvalidRequestException;
+import DuelCode_backend.judge0.dto.Judge0SubmissionResponse;
+import DuelCode_backend.judge0.service.Judge0Service;
 import DuelCode_backend.model.UserLevel;
-import DuelCode_backend.model.User;
-import DuelCode_backend.model.UserSkillProfile;
-import DuelCode_backend.model.Submission;
-import DuelCode_backend.Enum.Difficulty;
-import DuelCode_backend.Enum.Verdict;
-import DuelCode_backend.repository.UserLevelRepository;
 import DuelCode_backend.service.AdaptiveLearningService;
+import DuelCode_backend.service.ExecutionRateLimiter;
+import DuelCode_backend.service.LanguageService;
+import DuelCode_backend.service.LevelService;
+import DuelCode_backend.service.SubmissionService;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Optional;
-import java.util.stream.Collectors;
-
+/**
+ * Personalized learning-path API. All progression is resolved from the
+ * authenticated user (JWT) and validated on the server; the frontend cannot
+ * unlock levels. Existing endpoints keep their paths and DTO shapes, with
+ * richer level content fields added.
+ */
 @RestController
 @RequestMapping("/api/levels")
 public class LevelController {
 
-    private final UserLevelRepository userLevelRepository;
-    private final AdaptiveLearningService learningService;
+    private static final double MAX_TIME_LIMIT_SECONDS = 30.0;
+    private static final int MAX_MEMORY_LIMIT_MB = 1024;
+    private static final double DEFAULT_TIME_LIMIT_SECONDS = 5.0;
+    private static final int DEFAULT_MEMORY_LIMIT_KB = 256 * 1024;
 
-    public LevelController(UserLevelRepository userLevelRepository, AdaptiveLearningService learningService) {
-        this.userLevelRepository = userLevelRepository;
+    private final LevelService levelService;
+    private final AdaptiveLearningService learningService;
+    private final SubmissionService submissionService;
+    private final Judge0Service judge0Service;
+    private final LanguageService languageService;
+    private final ExecutionRateLimiter rateLimiter;
+
+    public LevelController(LevelService levelService,
+                           AdaptiveLearningService learningService,
+                           SubmissionService submissionService,
+                           Judge0Service judge0Service,
+                           LanguageService languageService,
+                           ExecutionRateLimiter rateLimiter) {
+        this.levelService = levelService;
         this.learningService = learningService;
+        this.submissionService = submissionService;
+        this.judge0Service = judge0Service;
+        this.languageService = languageService;
+        this.rateLimiter = rateLimiter;
     }
 
     @GetMapping("/map")
     public ApiResponse<LevelMapDTO> getLevelMap(Authentication authentication) {
-        String email = authentication.getName();
-        User user = learningService.requireUser(email);
-
-        List<UserLevel> userLevels = userLevelRepository.findByUserIdOrderByLevelNumberAsc(user.getId());
-
-        LevelMapDTO map = new LevelMapDTO();
-        map.setUserId(user.getId());
-
-        LearningProfileDTO profile = learningService.getProfile(email);
-        if (profile != null && profile.getOverallLevel() != null) {
-            map.setOverallLevel(profile.getOverallLevel().name());
-        } else {
-            map.setOverallLevel("BEGINNER");
-        }
-        map.setOverallSkillScore(profile != null ? profile.getOverallSkillScore() : 0.0);
-
-        for (UserLevel ul : userLevels) {
-            // Convert String difficulty from UserLevel to Enum.Difficulty
-            Difficulty diff = Difficulty.EASY;
-            if (ul.getDifficulty() != null) {
-                try {
-                    diff = Difficulty.valueOf(ul.getDifficulty().toUpperCase());
-                } catch (IllegalArgumentException e) {
-                    diff = Difficulty.EASY;
-                }
-            }
-
-            // Convert String levelStatus from UserLevel to model.LevelStatus
-            DuelCode_backend.model.LevelStatus modelStatus = DuelCode_backend.model.LevelStatus.LOCKED;
-            if (ul.getLevelStatus() != null) {
-                try {
-                    modelStatus = DuelCode_backend.model.LevelStatus.valueOf(ul.getLevelStatus().toUpperCase());
-                } catch (IllegalArgumentException e) {
-                    modelStatus = DuelCode_backend.model.LevelStatus.LOCKED;
-                }
-            }
-
-            LevelNodeDTO node = new LevelNodeDTO(
-                ul.getLevelNumber(),
-                diff,
-                modelStatus,
-                ul.getQuestion() != null ? ul.getQuestion().getId() : null,
-                ul.getRecommendationReason(),
-                ul.getScore(),
-                ul.getXpEarned(),
-                ul.getAssignedAt(),
-                ul.getCompletedAt()
-            );
-            map.getLevels().add(node);
-        }
-
-        map.getLevels().sort((a, b) -> Integer.compare(a.getLevelNumber(), b.getLevelNumber()));
-
-        UserLevel activeLevel = userLevelRepository.findActiveLevel(user.getId());
-        if (activeLevel != null) {
-            map.setCurrentLevelNumber(activeLevel.getLevelNumber());
-            map.setCurrentStatus(activeLevel.getLevelStatus());
-        }
-
-        return ApiResponse.success(map);
+        return ApiResponse.success(levelService.getMap(authentication.getName()));
     }
 
     @GetMapping("/current")
     public ApiResponse<LevelDetailDTO> getCurrentLevel(Authentication authentication) {
-        String email = authentication.getName();
-        User user = learningService.requireUser(email);
-
-        UserLevel activeLevel = userLevelRepository.findActiveLevel(user.getId());
-
-        LevelDetailDTO detail = new LevelDetailDTO();
-
-        if (activeLevel == null) {
-            detail.setStatus(LevelStatus.LOCKED);
-            return ApiResponse.success(detail);
-        }
-
-        // Convert String difficulty from UserLevel to Enum.Difficulty
-        Difficulty diff = Difficulty.EASY;
-        if (activeLevel.getDifficulty() != null) {
-            try {
-                diff = Difficulty.valueOf(activeLevel.getDifficulty().toUpperCase());
-            } catch (IllegalArgumentException e) {
-                diff = Difficulty.EASY;
-            }
-        }
-        detail.setDifficulty(diff);
-
-        // Convert String levelStatus from UserLevel to model.LevelStatus
-        LevelStatus status = LevelStatus.LOCKED;
-        if (activeLevel.getLevelStatus() != null) {
-            try {
-                status = LevelStatus.valueOf(activeLevel.getLevelStatus().toUpperCase());
-            } catch (IllegalArgumentException e) {
-                status = LevelStatus.LOCKED;
-            }
-        }
-        detail.setStatus(status);
-
-        detail.setLevelNumber(activeLevel.getLevelNumber());
-        detail.setQuestionId(activeLevel.getQuestion() != null ? activeLevel.getQuestion().getId() : null);
-        detail.setRecommendationReason(activeLevel.getRecommendationReason());
-        detail.setScore(activeLevel.getScore());
-        detail.setXpEarned(activeLevel.getXpEarned());
-        detail.setAssignedAt(activeLevel.getAssignedAt());
-        detail.setCompletedAt(activeLevel.getCompletedAt());
-
-        return ApiResponse.success(detail);
+        return ApiResponse.success(levelService.getCurrent(authentication.getName()));
     }
 
+    /** Start (or resume) the initial assessment; kept for existing callers. */
     @PostMapping("/start")
     public ApiResponse<AssessmentStartDTO> startLevel(Authentication authentication) {
-        String email = authentication.getName();
-        return ApiResponse.success(learningService.startAssessment(email));
+        return ApiResponse.success(learningService.startAssessment(authentication.getName()));
     }
 
     @GetMapping("/{levelNumber}")
-    public ApiResponse<LevelDetailDTO> getLevelDetails(
-            @PathVariable("levelNumber") Integer levelNumber,
-            Authentication authentication) {
-
-        String email = authentication.getName();
-        User user = learningService.requireUser(email);
-
-        Optional<UserLevel> optional = userLevelRepository.findByUserIdAndLevelNumber(user.getId(), levelNumber);
-        UserLevel userLevel = optional.orElseThrow(() -> new ResourceNotFoundException("Level " + levelNumber + " not found for user " + email));
-
-        LevelDetailDTO detail = new LevelDetailDTO();
-        detail.setLevelNumber(userLevel.getLevelNumber());
-
-        // Convert String difficulty from UserLevel to Enum.Difficulty
-        Difficulty diff = Difficulty.EASY;
-        if (userLevel.getDifficulty() != null) {
-            try {
-                diff = Difficulty.valueOf(userLevel.getDifficulty().toUpperCase());
-            } catch (IllegalArgumentException e) {
-                diff = Difficulty.EASY;
-            }
-        }
-        detail.setDifficulty(diff);
-
-        // Convert String levelStatus from UserLevel to model.LevelStatus
-        LevelStatus status = LevelStatus.LOCKED;
-        if (userLevel.getLevelStatus() != null) {
-            try {
-                status = LevelStatus.valueOf(userLevel.getLevelStatus().toUpperCase());
-            } catch (IllegalArgumentException e) {
-                status = LevelStatus.LOCKED;
-            }
-        }
-        detail.setStatus(status);
-
-        detail.setQuestionId(userLevel.getQuestion() != null ? userLevel.getQuestion().getId() : null);
-        detail.setRecommendationReason(userLevel.getRecommendationReason());
-        detail.setScore(userLevel.getScore());
-        detail.setXpEarned(userLevel.getXpEarned());
-        detail.setAssignedAt(userLevel.getAssignedAt());
-        detail.setCompletedAt(userLevel.getCompletedAt());
-
-        return ApiResponse.success(detail);
+    public ApiResponse<LevelDetailDTO> getLevelDetails(@PathVariable("levelNumber") Integer levelNumber,
+                                                       Authentication authentication) {
+        return ApiResponse.success(levelService.getDetail(authentication.getName(), levelNumber));
     }
 
+    /** Start a specific level. Locked levels are rejected by the backend. */
+    @PostMapping("/{levelNumber}/start")
+    public ApiResponse<LevelDetailDTO> startSpecificLevel(@PathVariable("levelNumber") Integer levelNumber,
+                                                          Authentication authentication) {
+        return ApiResponse.success(levelService.startLevel(authentication.getName(), levelNumber));
+    }
+
+    /** Run code for the level's assigned question against custom input (Judge0). */
     @PostMapping("/{levelNumber}/run")
-    public ApiResponse<CodeExecutionResponse> runLevelCode(
-            @PathVariable("levelNumber") Integer levelNumber,
-            @RequestBody CodeExecutionRequest request,
-            Authentication authentication) {
-
+    public ApiResponse<CodeExecutionResponse> runLevelCode(@PathVariable("levelNumber") Integer levelNumber,
+                                                           @RequestBody CodeExecutionRequest request,
+                                                           Authentication authentication) {
         String email = authentication.getName();
-        User user = learningService.requireUser(email);
-
-        Optional<UserLevel> optional = userLevelRepository.findByUserIdAndLevelNumber(user.getId(), levelNumber);
-        UserLevel userLevel = optional.orElseThrow(() -> new ResourceNotFoundException("Level " + levelNumber + " not found"));
-
-        if (userLevel.getQuestion() == null) {
-            throw new InvalidRequestException("Level " + levelNumber + " has no associated question");
+        rateLimiter.checkAndRecord(email);
+        UserLevel level = levelService.requireAccessibleLevel(email, levelNumber);
+        if (level.getQuestion() == null) {
+            throw new InvalidRequestException("Level " + levelNumber + " has no associated question yet");
         }
-
-        CodeExecutionRequest execRequest = CodeExecutionRequest.builder()
-            .sourceCode(request.getSourceCode())
-            .languageId(request.getLanguageId())
-            .input(request.getInput())
-            .timeLimitSeconds(request.getTimeLimitSeconds())
-            .memoryLimitMb(request.getMemoryLimitMb())
-            .build();
-
+        if (request == null || request.getSourceCode() == null || request.getSourceCode().isBlank()) {
+            throw new InvalidRequestException("sourceCode is required");
+        }
+        int languageId = languageService.validateSupportedLanguageId(request.getLanguageId());
+        double timeLimit = request.getTimeLimitSeconds() == null || request.getTimeLimitSeconds() <= 0
+            ? DEFAULT_TIME_LIMIT_SECONDS : Math.min(request.getTimeLimitSeconds(), MAX_TIME_LIMIT_SECONDS);
+        int memoryKb = request.getMemoryLimitMb() == null || request.getMemoryLimitMb() <= 0
+            ? DEFAULT_MEMORY_LIMIT_KB : Math.min(request.getMemoryLimitMb(), MAX_MEMORY_LIMIT_MB) * 1024;
+        Judge0SubmissionResponse result = judge0Service.executeOnce(
+            request.getSourceCode(), languageId, request.getInput(), timeLimit, memoryKb);
         return ApiResponse.success(CodeExecutionResponse.builder()
-            .statusId(0)
-            .status("PENDING")
+            .token(result.getToken())
+            .stdout(result.getStdout())
+            .stderr(result.getStderr())
+            .compileOutput(result.getCompileOutput())
+            .statusId(result.getStatus() == null ? null : result.getStatus().getId())
+            .status(result.getStatus() == null ? null : result.getStatus().getDescription())
+            .time(result.getTime())
+            .memory(result.getMemory())
+            .languageId(result.getLanguageId() != null ? result.getLanguageId() : languageId)
+            .message(result.getMessage())
             .build());
     }
 
+    /**
+     * Submit a solution for the level's assigned question. Uses the real
+     * asynchronous Judge0 submission pipeline; the level completes only after
+     * the evaluated verdict is ACCEPTED.
+     */
     @PostMapping("/{levelNumber}/submit")
-    public ApiResponse<SubmissionDTO> submitLevelSolution(
-            @PathVariable("levelNumber") Integer levelNumber,
-            @RequestBody SubmitSolutionRequest request,
-            Authentication authentication) {
-
-        String email = authentication.getName();
-        User user = learningService.requireUser(email);
-
-        Optional<UserLevel> optional = userLevelRepository.findByUserIdAndLevelNumber(user.getId(), levelNumber);
-        UserLevel userLevel = optional.orElseThrow(() -> new ResourceNotFoundException("Level " + levelNumber + " not found"));
-
-        if (userLevel.getQuestion() == null) {
-            throw new InvalidRequestException("Level " + levelNumber + " has no associated question");
+    public ApiResponse<SubmissionDTO> submitLevelSolution(@PathVariable("levelNumber") Integer levelNumber,
+                                                          @RequestBody SubmitSolutionRequest request,
+                                                          Authentication authentication) {
+        if (request == null || request.getSourceCode() == null || request.getSourceCode().isBlank()) {
+            throw new InvalidRequestException("sourceCode is required");
         }
-
-        SubmissionDTO submitted = SubmissionDTO.builder()
-            .programmingLanguage(request.getProgrammingLanguage())
+        String email = authentication.getName();
+        rateLimiter.checkAndRecord(email);
+        UserLevel level = levelService.requireAccessibleLevel(email, levelNumber);
+        if (level.getQuestion() == null) {
+            throw new InvalidRequestException("Level " + levelNumber + " has no associated question yet");
+        }
+        var language = languageService.requireSupportedLanguage(request.getLanguageId(), request.getProgrammingLanguage());
+        SubmissionRequest submissionRequest = SubmissionRequest.builder()
+            .problemId(level.getQuestion().getId())
+            .sourceCode(request.getSourceCode())
+            .programmingLanguage(language.canonicalName())
             .build();
-
-        this.checkLevelProgression(user, userLevel, submitted);
-
-        return ApiResponse.success(submitted);
+        return ApiResponse.success(submissionService.submit(email, submissionRequest));
     }
 
     @GetMapping("/{levelNumber}/result")
-    public ApiResponse<LevelResultDTO> getLevelResult(
-            @PathVariable("levelNumber") Integer levelNumber,
-            Authentication authentication) {
-
-        String email = authentication.getName();
-        User user = learningService.requireUser(email);
-
-        Optional<UserLevel> optional = userLevelRepository.findByUserIdAndLevelNumber(user.getId(), levelNumber);
-        UserLevel userLevel = optional.orElseThrow(() -> new ResourceNotFoundException("Level " + levelNumber + " not found"));
-
+    public ApiResponse<LevelResultDTO> getLevelResult(@PathVariable("levelNumber") Integer levelNumber,
+                                                      Authentication authentication) {
+        LevelDetailDTO detail = levelService.getDetail(authentication.getName(), levelNumber);
         LevelResultDTO result = new LevelResultDTO();
-        result.setLevelNumber(userLevel.getLevelNumber());
-
-        // Convert String levelStatus from UserLevel to model.LevelStatus
-        LevelStatus rstatus = LevelStatus.LOCKED;
-        if (userLevel.getLevelStatus() != null) {
-            try {
-                rstatus = LevelStatus.valueOf(userLevel.getLevelStatus().toUpperCase());
-            } catch (IllegalArgumentException e) {
-                rstatus = LevelStatus.LOCKED;
-            }
-        }
-        result.setStatus(rstatus);
-
-        // Convert String difficulty from UserLevel to Enum.Difficulty
-        Difficulty rdiff = Difficulty.EASY;
-        if (userLevel.getDifficulty() != null) {
-            try {
-                rdiff = Difficulty.valueOf(userLevel.getDifficulty().toUpperCase());
-            } catch (IllegalArgumentException e) {
-                rdiff = Difficulty.EASY;
-            }
-        }
-        result.setDifficulty(rdiff);
-
-        result.setQuestionId(userLevel.getQuestion() != null ? userLevel.getQuestion().getId() : null);
-        result.setScore(userLevel.getScore());
-        result.setXpEarned(userLevel.getXpEarned());
-        result.setCompletedAt(userLevel.getCompletedAt());
-
+        result.setLevelNumber(detail.getLevelNumber());
+        result.setStatus(detail.getStatus() == null ? null
+            : DuelCode_backend.Enum.LevelStatus.valueOf(detail.getStatus().name()));
+        result.setDifficulty(detail.getDifficulty());
+        result.setQuestionId(detail.getQuestionId());
+        result.setScore(detail.getScore());
+        result.setXpEarned(detail.getXpEarned());
+        result.setCompletedAt(detail.getCompletedAt());
         return ApiResponse.success(result);
-    }
-
-    private void checkLevelProgression(User user, UserLevel completedLevel, SubmissionDTO submission) {
-        // 1. Recompute the user's skill profile from the new submission
-        UserSkillProfile profile = learningService.recompute(user);
-
-        // 2. Determine the next level based on performance
-        LearningLevel newLevel = determineNextLevel(profile, completedLevel.getLevelNumber());
-
-        // 3. Create the next user level assignment
-        Integer nextLevelNumber = completedLevel.getLevelNumber() + 1;
-
-        // Check if we should create a new level or if the user already has it
-        Optional<UserLevel> existingNext = userLevelRepository.findByUserIdAndLevelNumber(user.getId(), nextLevelNumber);
-
-        if (existingNext.isEmpty()) {
-            // Create new level assignment
-            UserLevel nextLevel = UserLevel.builder()
-                .user(user)
-                .levelNumber(nextLevelNumber)
-                .difficulty(newLevel != null ? newLevel.name().toLowerCase() : "EASY")
-                .levelStatus(LevelStatus.LOCKED.name())
-                .recommendationReason(generateRecommendationReason(profile, newLevel))
-                .assignedAt(LocalDateTime.now())
-                .build();
-
-            userLevelRepository.save(nextLevel);
-        } else {
-            // Update existing level status if progression criteria are met
-            if (shouldUnlockNextLevel(profile, completedLevel.getLevelNumber())) {
-                existingNext.get().setLevelStatus(LevelStatus.AVAILABLE.name());
-                existingNext.get().setRecommendationReason(generateRecommendationReason(profile, newLevel));
-                userLevelRepository.save(existingNext.get());
-            }
-        }
-    }
-
-    private double calculateOptimizationScore(Double executionTime, Integer timeLimit) {
-        if (executionTime == null || timeLimit == null || timeLimit <= 0) {
-            return 0.5; // neutral
-        }
-        double ratio = executionTime / timeLimit;
-        if (ratio <= 0.1) return 1.0; // Excellent
-        if (ratio <= 0.25) return 0.8; // Very good
-        if (ratio <= 0.5) return 0.6; // Good
-        if (ratio <= 1.0) return 0.4; // Acceptable
-        return 0.2; // Poor
-    }
-
-    private double calculateAttemptsScore() {
-        return 0.8; // default neutral
-    }
-
-    private double calculateSolvingTimeScore() {
-        return 0.5;
-    }
-
-    private double calculateRecentPerformanceScore(User user) {
-        List<Submission> subs = learningService.userSubmissions(user.getId());
-        List<Submission> done = subs.stream()
-            .filter(s -> s.getVerdict() != null &&
-                (s.getVerdict() == Verdict.ACCEPTED || s.getVerdict() == Verdict.WRONG_ANSWER))
-            .limit(3)
-            .collect(Collectors.toList());
-
-        if (done.size() < 2) return 0.3; // not enough data
-
-        long accepted = done.stream().filter(s -> s.getVerdict() == Verdict.ACCEPTED).count();
-        return (double) accepted / done.size();
-    }
-
-    private LearningLevel determineNextLevel(UserSkillProfile profile, int currentLevelNumber) {
-        double score = profile.getOverallSkillScore() != null ? profile.getOverallSkillScore() : 0.0;
-        LearningLevel currentLevel = profile.getOverallLevel();
-
-        if (score >= 80.0 && currentLevel.ordinal() >= LearningLevel.INTERMEDIATE.ordinal()) {
-            return LearningLevel.ADVANCED;
-        } else if (score >= 60.0 && currentLevel.ordinal() < LearningLevel.ADVANCED.ordinal()) {
-            return LearningLevel.INTERMEDIATE;
-        } else if (score < 40.0) {
-            return LearningLevel.BEGINNER;
-        }
-
-        return currentLevel;
-    }
-
-    private boolean shouldUnlockNextLevel(UserSkillProfile profile, int currentLevelNumber) {
-        double score = profile.getOverallSkillScore() != null ? profile.getOverallSkillScore() : 0.0;
-        return score >= 65.0;
-    }
-
-    private String generateRecommendationReason(UserSkillProfile profile, LearningLevel newLevel) {
-        if (newLevel == null) return "Based on your performance, the next level is at a similar difficulty.";
-
-        String levelName = newLevel.name().toLowerCase();
-        double accuracy = profile.getOverallAccuracy() != null ? profile.getOverallAccuracy() * 100 : 0.0;
-        double skillScore = profile.getOverallSkillScore() != null ? profile.getOverallSkillScore() : 0.0;
-        return "Based on your " + (int) accuracy + "% accuracy and " +
-            (int) skillScore + " skill score, your next level focuses on " + levelName + " concepts.";
     }
 }

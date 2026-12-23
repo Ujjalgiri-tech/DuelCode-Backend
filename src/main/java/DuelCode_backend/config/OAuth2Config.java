@@ -1,5 +1,7 @@
 package DuelCode_backend.config;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
@@ -14,27 +16,40 @@ import java.util.List;
 /**
  * OAuth2 Client configuration.
  *
- * <p>Google OAuth2 is OPTIONAL. Application startup does NOT require
- * GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET. When both are provided, a Google
- * registration (registrationId "google", CommonOAuth2Provider.GOOGLE endpoints)
- * is created; otherwise an empty repository is used and Google login is simply
- * unavailable. Secrets come from environment variables and are never hardcoded
- * or exposed to the frontend. OAuth2 `state` validation is handled by Spring
- * Security; user loading is {@link DuelCode_backend.service.CustomOAuth2UserService}.
+ * <p>Google OAuth2 credentials are read from the backend root .env file
+ * (loaded by Spring via spring.config.import=optional:file:.env[.properties])
+ * as GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET. Values are never hardcoded and
+ * never logged. Spring Boot's OAuth2ClientAutoConfiguration is excluded so the
+ * registration is built here. When both values are present, registration id
+ * "google" is registered (endpoints: /oauth2/authorization/google and
+ * /login/oauth2/code/google). When values are missing the application still
+ * starts in development, but a clear error is logged; set
+ * GOOGLE_OAUTH_REQUIRED=true (oauth2.google.required) to fail fast instead.
  */
 @Configuration
 public class OAuth2Config {
+
+    private static final Logger log = LoggerFactory.getLogger(OAuth2Config.class);
 
     @Bean
     @ConditionalOnMissingBean(ClientRegistrationRepository.class)
     public ClientRegistrationRepository clientRegistrationRepository(
             @Value("${spring.security.oauth2.client.registration.google.client-id:${GOOGLE_CLIENT_ID:}}") String clientId,
             @Value("${spring.security.oauth2.client.registration.google.client-secret:${GOOGLE_CLIENT_SECRET:}}") String clientSecret,
-            @Value("${spring.security.oauth2.client.registration.google.redirect-uri:{baseUrl}/login/oauth2/code/google}") String redirectUri) {
+            @Value("${spring.security.oauth2.client.registration.google.redirect-uri:{baseUrl}/login/oauth2/code/google}") String redirectUri,
+            @Value("${oauth2.google.required:false}") boolean required) {
 
-        if (clientId == null || clientId.isBlank() || clientSecret == null || clientSecret.isBlank()) {
-            // OAuth2 optional: no Google registration; app starts without it.
-            return registrationId -> null; // no Google registration; app starts without OAuth2 creds
+        boolean missing = clientId == null || clientId.isBlank()
+            || clientSecret == null || clientSecret.isBlank();
+        if (missing) {
+            String message = "Google OAuth2 is not configured: set GOOGLE_CLIENT_ID and "
+                + "GOOGLE_CLIENT_SECRET in DuelCode_Backend/.env to enable /oauth2/authorization/google";
+            if (required) {
+                throw new IllegalStateException(message);
+            }
+            log.error(message);
+            // Empty repository: app starts, but Google login is unavailable until configured.
+            return registrationId -> null;
         }
 
         ClientRegistration google = ClientRegistration.withRegistrationId("google")
@@ -50,7 +65,7 @@ public class OAuth2Config {
             .jwkSetUri("https://www.googleapis.com/oauth2/v3/certs")
             .clientName("Google")
             .build();
+        log.info("Google OAuth2 client registration 'google' is configured (redirect-uri={})", redirectUri);
         return new InMemoryClientRegistrationRepository(List.of(google));
     }
 }
-

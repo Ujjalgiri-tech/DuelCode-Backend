@@ -40,19 +40,22 @@ public class SubmissionProcessor {
     private final Judge0Service judge0Service;
     private final LanguageService languageService;
     private final AdaptiveLearningService adaptiveLearningService;
+    private final LevelService levelService;
 
     public SubmissionProcessor(SubmissionRepository submissionRepository,
                                TestCaseRepository testCaseRepository,
                                SubmissionResultRepository submissionResultRepository,
                                Judge0Service judge0Service,
                                LanguageService languageService,
-                               AdaptiveLearningService adaptiveLearningService) {
+                               AdaptiveLearningService adaptiveLearningService,
+                               LevelService levelService) {
         this.submissionRepository = submissionRepository;
         this.testCaseRepository = testCaseRepository;
         this.submissionResultRepository = submissionResultRepository;
         this.judge0Service = judge0Service;
         this.languageService = languageService;
         this.adaptiveLearningService = adaptiveLearningService;
+        this.levelService = levelService;
     }
 
     @Async("submissionExecutor")
@@ -74,6 +77,12 @@ public class SubmissionProcessor {
                 adaptiveLearningService.recordSubmission(submission);
             } catch (Exception e) {
                 log.warn("Adaptive learning update failed for submission {}: {}", submissionId, e.getMessage());
+            }
+            // Update personalized level-path progression from the real verdict.
+            try {
+                levelService.evaluateSubmission(submission);
+            } catch (Exception e) {
+                log.warn("Level progression update failed for submission {}: {}", submissionId, e.getMessage());
             }
         } catch (Judge0Exception | CodeExecutionException e) {
             log.warn("Submission {} evaluation failed: {}", submissionId, e.getMessage());

@@ -6,6 +6,7 @@ import DuelCode_backend.dto.ChangePasswordRequest;
 import DuelCode_backend.dto.FirstLoginChangePasswordRequest;
 import DuelCode_backend.dto.LoginRequest;
 import DuelCode_backend.dto.OtpVerifyRequest;
+import DuelCode_backend.dto.ResetPasswordRequest;
 import DuelCode_backend.dto.RegisterRequest;
 import DuelCode_backend.dto.UserDTO;
 import DuelCode_backend.exception.InvalidRequestException;
@@ -305,6 +306,58 @@ public class AuthService {
         user.setMustChangePassword(false);
         userRepository.save(user);
         return buildAuthResponse(user);
+    }
+
+    /**
+     * Start an email OTP password reset. Always succeeds from the caller's
+     * point of view (no account enumeration); an OTP is sent only when an
+     * active account exists for the email.
+     */
+    public void requestPasswordReset(String email) {
+        if (email == null || email.isBlank()) {
+            return;
+        }
+        emailVerificationService.createPasswordResetOtp(email);
+    }
+
+    /**
+     * Complete a password reset: verify the emailed OTP, hash and store the
+     * new password, clear mustChangePassword, consume the OTP. Does not issue
+     * a JWT; the user signs in normally afterwards.
+     */
+    @Transactional
+    public void resetPassword(ResetPasswordRequest request) {
+        if (!request.getNewPassword().equals(request.getConfirmNewPassword())) {
+            throw new InvalidRequestException("New password and confirmation do not match");
+        }
+        User user = emailVerificationService.verifyPasswordResetOtp(request.getEmail(), request.getOtp());
+        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        user.setPasswordChangedAt(LocalDateTime.now());
+        user.setMustChangePassword(false);
+        userRepository.save(user);
+    }
+
+    /**
+     * Exchange a validated, single-use OAuth2 handoff JWT for the current
+     * user's AuthResponse. The same JWT is returned (never a re-issued one).
+     */
+    @Transactional(readOnly = true)
+    public AuthResponse authenticateOAuth2HandoffToken(String jwt) {
+        if (jwt == null || jwt.isBlank() || !jwtService.isTokenValid(jwt) || isTokenRevoked(jwt)) {
+            throw new InvalidRequestException("Invalid or expired sign-in code");
+        }
+        String email = jwtService.extractUsername(jwt);
+        User user = userRepository.findByEmailWithRoles(email)
+            .orElseThrow(() -> new InvalidRequestException("Invalid or expired sign-in code"));
+        if (!user.isActive()) {
+            throw new DisabledException("Account is not active");
+        }
+        return AuthResponse.builder()
+            .token(jwt)
+            .tokenType("Bearer")
+            .expiresIn(jwtService.getExpirationMs())
+            .user(UserDTO.from(user))
+            .build();
     }
 
     /**

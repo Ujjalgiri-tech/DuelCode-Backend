@@ -1,6 +1,7 @@
 package DuelCode_backend.controller;
 
 import DuelCode_backend.common.ApiResponse;
+import DuelCode_backend.dto.PageResponse;
 import DuelCode_backend.dto.ProblemDTO;
 import DuelCode_backend.dto.ProblemRequest;
 import DuelCode_backend.Enum.Difficulty;
@@ -24,7 +25,7 @@ public class ProblemController {
     private final ProblemService problemService;
 
     @GetMapping
-    public ApiResponse<Page<ProblemDTO>> getProblems(
+    public ApiResponse<PageResponse<ProblemDTO>> getProblems(
         @RequestParam(defaultValue = "0") int page,
         @RequestParam(defaultValue = "20") int size,
         @RequestParam(defaultValue = "createdAt,desc") String sort,
@@ -32,7 +33,7 @@ public class ProblemController {
         @RequestParam(required = false) String title,
         @RequestParam(required = false) Long moduleId) {
         Pageable pageable = PageRequest.of(page, size, parseSort(sort));
-        return ApiResponse.success(problemService.getProblems(pageable, difficulty, title, moduleId));
+        return ApiResponse.success(PageResponse.from(problemService.getProblems(pageable, difficulty, title, moduleId)));
     }
 
     @GetMapping("/{id}")

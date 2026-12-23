@@ -14,6 +14,7 @@ import DuelCode_backend.security.JwtService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import DuelCode_backend.security.SecurityContextProvider;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
@@ -36,11 +37,12 @@ class AuthServiceTest {
     @Mock org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
     @Mock EmailVerificationService emailVerificationService;
     @Mock EmailService emailService;
+    @Mock SecurityContextProvider securityContextProvider;
 
     private AuthService service() {
         return new AuthService(
             userRepository, roleRepository, jwtService, tokenBlacklistService,
-            passwordEncoder, emailVerificationService, emailService);
+            passwordEncoder, emailVerificationService, emailService, securityContextProvider);
     }
 
     private Role userRole() {

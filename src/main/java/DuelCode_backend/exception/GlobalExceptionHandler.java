@@ -1,6 +1,8 @@
 package DuelCode_backend.exception;
 
 import DuelCode_backend.common.ApiResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.dao.DataAccessException;
@@ -27,6 +29,8 @@ import java.util.Map;
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     // --- Not found ---
     @ExceptionHandler(ResourceNotFoundException.class)
@@ -153,16 +157,26 @@ public class GlobalExceptionHandler {
             .body(ApiResponse.error(HttpStatus.INTERNAL_SERVER_ERROR.value(), "Code execution error: " + ex.getMessage()));
     }
 
+    // --- OnlineCompiler.io (safe messages only; no keys or stack traces) ---
+    @ExceptionHandler(OnlineCompilerException.class)
+    public ResponseEntity<ApiResponse<Void>> handleOnlineCompiler(OnlineCompilerException ex) {
+        HttpStatus status = ex.getStatus() == null ? HttpStatus.SERVICE_UNAVAILABLE : ex.getStatus();
+        log.warn("OnlineCompiler error [{}]: {}", ex.getCode(), ex.getMessage());
+        return ResponseEntity.status(status)
+            .body(ApiResponse.error(status.value(), ex.getMessage()));
+    }
+
     // --- Database ---
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiResponse<Void>> handleDataIntegrity(DataIntegrityViolationException ex) {
+        log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
         return ResponseEntity.status(HttpStatus.CONFLICT)
-            .body(ApiResponse.error(HttpStatus.CONFLICT.value(),
-                "Database integrity violation: " + ex.getMostSpecificCause().getMessage()));
+            .body(ApiResponse.error(HttpStatus.CONFLICT.value(), "Resource conflict. Please check your input."));
     }
 
     @ExceptionHandler(DataAccessException.class)
     public ResponseEntity<ApiResponse<Void>> handleDataAccess(DataAccessException ex) {
+        log.error("Database error", ex);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
             .body(ApiResponse.error(HttpStatus.INTERNAL_SERVER_ERROR.value(), "Database error"));
     }
@@ -170,6 +184,7 @@ public class GlobalExceptionHandler {
     // --- Fallback ---
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGeneric(Exception ex) {
+        log.error("Unhandled error", ex);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
             .body(ApiResponse.error(HttpStatus.INTERNAL_SERVER_ERROR.value(), "Internal server error"));
     }

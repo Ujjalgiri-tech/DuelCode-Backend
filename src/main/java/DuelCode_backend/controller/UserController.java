@@ -1,13 +1,15 @@
 package DuelCode_backend.controller;
 
 import DuelCode_backend.common.ApiResponse;
+import DuelCode_backend.dto.PageResponse;
 import DuelCode_backend.dto.UserDTO;
 import DuelCode_backend.dto.UserUpdateDTO;
+import DuelCode_backend.exception.ResourceNotFoundException;
 import DuelCode_backend.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -46,18 +48,28 @@ public class UserController {
 
     private Long resolveUserId(Authentication authentication) {
         return userRepository.findByEmail(authentication.getName())
-            .orElseThrow(() -> new DuelCode_backend.exception.ResourceNotFoundException("User not found"))
+            .orElseThrow(() -> new ResourceNotFoundException("User not found"))
             .getId();
     }
 
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public ApiResponse<Page<UserDTO>> listAll(Pageable pageable) {
-        return ApiResponse.success(userService.getAllUsers(pageable));
+    public ApiResponse<PageResponse<UserDTO>> listAll(Pageable pageable) {
+        return ApiResponse.success(PageResponse.from(userService.getAllUsers(pageable)));
     }
 
+    /**
+     * View a user profile. Only the owner or an ADMIN may read it; other
+     * authenticated users get 403 (private profile information is protected).
+     */
     @GetMapping("/{id}")
-    public ApiResponse<UserDTO> getById(@PathVariable Long id) {
+    public ApiResponse<UserDTO> getById(@PathVariable Long id, Authentication authentication) {
+        Long requesterId = resolveUserId(authentication);
+        boolean isAdmin = authentication.getAuthorities().stream()
+            .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        if (!isAdmin && !requesterId.equals(id)) {
+            throw new AccessDeniedException("Cannot view another user's profile");
+        }
         return ApiResponse.success(userService.getUserById(id));
     }
 

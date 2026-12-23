@@ -6,6 +6,8 @@ import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
@@ -20,7 +22,9 @@ import java.time.LocalDateTime;
 @Table(name = "question_recommendations", indexes = {
     @Index(name = "idx_question_recommendations_user", columnList = "user_id"),
     @Index(name = "idx_question_recommendations_status", columnList = "status"),
-    @Index(name = "idx_question_recommendations_problem", columnList = "question_id")
+    @Index(name = "idx_question_recommendations_problem", columnList = "question_id"),
+    @Index(name = "idx_question_recommendations_user_status", columnList = "user_id, status"),
+    @Index(name = "idx_question_recommendations_session", columnList = "session_id")
 })
 @Data
 @Builder
@@ -34,10 +38,14 @@ public class QuestionRecommendation {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     private User user;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "question_id", nullable = false)
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     private Problem problem;
 
     @ManyToOne(fetch = FetchType.LAZY)
