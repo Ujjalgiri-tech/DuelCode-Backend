@@ -15,11 +15,9 @@ public class ChangePasswordRequest {
     private String currentPassword;
 
     @NotBlank(message = "New password is required")
-    @Pattern(regexp = PasswordPolicy.REGEX, message = PasswordPolicy.MESSAGE)
     private String newPassword;
 
     @NotBlank(message = "Confirm new password is required")
-    @Size(max = PasswordPolicy.MAX_LENGTH, message = "Confirm password must not exceed 14 characters")
     private String confirmNewPassword;
 
     public String getCurrentPassword() { return currentPassword; }

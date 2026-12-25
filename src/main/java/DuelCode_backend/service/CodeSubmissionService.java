@@ -155,8 +155,30 @@ public class CodeSubmissionService {
                 log.warn("Level progression update failed for submission {}: {}", submission.getId(), e.getMessage());
             }
 
-            double score = outcome.total > 0
-                ? Math.round((outcome.passed * 10000.0) / outcome.total) / 100.0 : 0.0;
+            // Hidden test-case data is private evaluation information. Only public
+            // sample test results are returned; hidden cases and aggregate counts
+            // are never exposed to the client. Internal counts/score remain in DB.
+            List<TestCaseResult> visibleResults = outcome.results == null ? List.of()
+                : outcome.results.stream()
+                    .filter(r -> !Boolean.TRUE.equals(r.getHidden()))
+                    .map(r -> TestCaseResult.builder()
+                        .index(r.getIndex())
+                        .hidden(false)
+                        .sample(true)
+                        .passed(r.getPassed())
+                        .verdict(r.getVerdict())
+                        .input(r.getInput())
+                        .expectedOutput(r.getExpectedOutput())
+                        .actualOutput(r.getActualOutput())
+                        .stderr(r.getStderr())
+                        .message(r.getMessage())
+                        .executionTime(r.getExecutionTime())
+                        .memoryUsed(r.getMemoryUsed())
+                        .exitCode(r.getExitCode())
+                        .build())
+                    .toList();
+            String safeCompilationOutput = outcome.verdict == Verdict.COMPILATION_ERROR
+                ? outcome.compilationOutput : null;
 
             return CodeSubmitResponse.builder()
                 .submissionId(submission.getId())
@@ -165,17 +187,17 @@ public class CodeSubmissionService {
                 .language(language.canonicalName())
                 .compiler(compiler)
                 .verdict(outcome.verdict)
-                .score(score)
-                .passedTestCases(outcome.passed)
-                .totalTestCases(outcome.total)
+                .score(null)
+                .passedTestCases(null)
+                .totalTestCases(null)
                 .executionTime(outcome.executionTime)
                 .memoryUsed(outcome.memoryUsed)
                 .executionStatus(ExecutionStatus.COMPLETED)
-                .compilationOutput(outcome.compilationOutput)
+                .compilationOutput(safeCompilationOutput)
                 .stderr(outcome.stderr)
-                .message(outcome.message)
+                .message(safeVerdictMessage(outcome.verdict))
                 .submittedAt(submission.getSubmittedAt())
-                .testCaseResults(outcome.results)
+                .testCaseResults(visibleResults)
                 .build();
         } catch (OnlineCompilerException e) {
             try {
@@ -373,6 +395,19 @@ public class CodeSubmissionService {
             return chunkOverall == Verdict.INTERNAL_ERROR ? Verdict.INTERNAL_ERROR : chunkOverall;
         }
         return mapProviderVerdict(raw);
+    }
+
+    /** Safe, user-facing verdict summary. Never includes hidden test-case details. */
+    private String safeVerdictMessage(Verdict verdict) {
+        return switch (verdict) {
+            case ACCEPTED -> "Your solution passed the evaluation.";
+            case WRONG_ANSWER -> "Your solution did not produce the expected result for all evaluation checks.";
+            case COMPILATION_ERROR -> "Your solution could not be compiled. Check the compiler output and fix the errors.";
+            case RUNTIME_ERROR -> "Your solution stopped with a runtime error during evaluation.";
+            case TIME_LIMIT_EXCEEDED -> "Your solution exceeded the time limit during evaluation.";
+            case MEMORY_LIMIT_EXCEEDED -> "Your solution exceeded the memory limit during evaluation.";
+            default -> "The evaluation could not be completed. Please try again.";
+        };
     }
 
     private String safeCaseMessage(Verdict verdict) {

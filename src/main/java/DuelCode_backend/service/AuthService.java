@@ -9,6 +9,7 @@ import DuelCode_backend.dto.OtpVerifyRequest;
 import DuelCode_backend.dto.ResetPasswordRequest;
 import DuelCode_backend.dto.RegisterRequest;
 import DuelCode_backend.dto.UserDTO;
+import DuelCode_backend.exception.ConflictException;
 import DuelCode_backend.exception.InvalidRequestException;
 import DuelCode_backend.model.EmailVerification;
 import DuelCode_backend.model.Role;
@@ -170,50 +171,15 @@ public class AuthService {
         }
         String rawUsername = request.getUsername() == null ? "" : request.getUsername().trim();
         if (!rawUsername.isEmpty() && !UsernamePolicy.isValidUsername(rawUsername)) {
-            // Provide user-friendly messages based on what's missing
-            if (!UsernamePolicy.hasLetter(rawUsername)) {
-                throw new InvalidRequestException("Username must contain letters only (no numbers or special characters)");
-            }
-            if (rawUsername.length() < 1 || rawUsername.length() > 10) {
-                throw new InvalidRequestException("Username must be 1–10 characters");
-            }
-            throw new InvalidRequestException(UsernamePolicy.USERNAME_MESSAGE);
+            throw InvalidRequestException.field("username", UsernamePolicy.USERNAME_MESSAGE, "INVALID_USERNAME");
         }
-        if (!PasswordPolicy.isValid(request.getPassword())) {
-            // Provide user-friendly messages based on which check fails
-            String minLen = PasswordPolicy.checkMinLength(request.getPassword().length());
-            if (minLen != null) {
-                throw new InvalidRequestException(minLen);
-            }
-            String maxLen = PasswordPolicy.checkMaxLength(request.getPassword().length());
-            if (maxLen != null) {
-                throw new InvalidRequestException(maxLen);
-            }
-            String lower = PasswordPolicy.checkLowercase(request.getPassword());
-            if (lower != null) {
-                throw new InvalidRequestException(lower);
-            }
-            String upper = PasswordPolicy.checkUppercase(request.getPassword());
-            if (upper != null) {
-                throw new InvalidRequestException(upper);
-            }
-            String digit = PasswordPolicy.checkDigit(request.getPassword());
-            if (digit != null) {
-                throw new InvalidRequestException(digit);
-            }
-            String special = PasswordPolicy.checkSpecialChar(request.getPassword());
-            if (special != null) {
-                throw new InvalidRequestException(special);
-            }
-            // Fallback to the full message
-            throw new InvalidRequestException(PasswordPolicy.MESSAGE);
-        }
+        validateNewPassword(request.getPassword(), "password");
         Optional<User> existingOpt = userRepository.findByEmail(email);
         if (existingOpt.isPresent() && existingOpt.get().isEmailVerified()) {
-            throw new InvalidRequestException("Email is already registered");
+            throw ConflictException.field("email", "An account with this email already exists. Try signing in instead.", "EMAIL_ALREADY_EXISTS");
         }
         if (existingOpt.isPresent() && existingOpt.get().getGoogleId() != null) {
-            throw new InvalidRequestException("Email is already registered with Google. Please sign in with Google instead.");
+            throw ConflictException.field("email", "This email is already registered with Google. Please sign in with Google instead.", "EMAIL_ALREADY_EXISTS");
         }
         User saved;
         if (existingOpt.isPresent()) {
@@ -221,7 +187,7 @@ public class AuthService {
             User pending = existingOpt.get();
             if (!rawUsername.isEmpty() && !rawUsername.equalsIgnoreCase(pending.getUsername())
                     && userRepository.existsByUsernameIgnoreCase(rawUsername)) {
-                throw new InvalidRequestException("Username is already taken");
+                throw ConflictException.field("username", "This username is already taken. Choose another one.", "USERNAME_ALREADY_TAKEN");
             }
             pending.setFullName(fullName);
             if (!rawUsername.isEmpty()) {
@@ -234,14 +200,14 @@ public class AuthService {
             saved = userRepository.save(pending);
         } else {
             if (userRepository.existsByEmail(email)) {
-                throw new InvalidRequestException("Email is already registered");
+                throw ConflictException.field("email", "An account with this email already exists. Try signing in instead.", "EMAIL_ALREADY_EXISTS");
             }
             String username;
             if (rawUsername.isEmpty()) {
                 username = generateUniqueUsername(email);
             } else {
                 if (userRepository.existsByUsernameIgnoreCase(rawUsername)) {
-                    throw new InvalidRequestException("Username is already taken");
+                    throw ConflictException.field("username", "This username is already taken. Choose another one.", "USERNAME_ALREADY_TAKEN");
                 }
                 username = rawUsername;
             }
@@ -356,38 +322,11 @@ public class AuthService {
         if (!request.getNewPassword().equals(request.getConfirmNewPassword())) {
             throw new InvalidRequestException("New password and confirmation do not match");
         }
-        if (!PasswordPolicy.isValid(request.getNewPassword())) {
-            // Provide user-friendly messages based on which check fails
-            String minLen = PasswordPolicy.checkMinLength(request.getNewPassword().length());
-            if (minLen != null) {
-                throw new InvalidRequestException(minLen);
-            }
-            String maxLen = PasswordPolicy.checkMaxLength(request.getNewPassword().length());
-            if (maxLen != null) {
-                throw new InvalidRequestException(maxLen);
-            }
-            String lower = PasswordPolicy.checkLowercase(request.getNewPassword());
-            if (lower != null) {
-                throw new InvalidRequestException(lower);
-            }
-            String upper = PasswordPolicy.checkUppercase(request.getNewPassword());
-            if (upper != null) {
-                throw new InvalidRequestException(upper);
-            }
-            String digit = PasswordPolicy.checkDigit(request.getNewPassword());
-            if (digit != null) {
-                throw new InvalidRequestException(digit);
-            }
-            String special = PasswordPolicy.checkSpecialChar(request.getNewPassword());
-            if (special != null) {
-                throw new InvalidRequestException(special);
-            }
-            throw new InvalidRequestException(PasswordPolicy.MESSAGE);
-        }
+        validateNewPassword(request.getNewPassword(), "newPassword");
         User user = userRepository.findByEmail(email)
             .orElseThrow(() -> new InvalidRequestException("User not found"));
         if (user.getPassword() == null || !passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
-            throw new BadCredentialsException("Current password is incorrect");
+            throw InvalidRequestException.field("currentPassword", "Current password is incorrect.", "INVALID_CURRENT_PASSWORD");
         }
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
         user.setPasswordChangedAt(LocalDateTime.now());
@@ -407,34 +346,7 @@ public class AuthService {
         if (!request.getNewPassword().equals(request.getConfirmNewPassword())) {
             throw new InvalidRequestException("New password and confirmation do not match");
         }
-        if (!PasswordPolicy.isValid(request.getNewPassword())) {
-            // Provide user-friendly messages based on which check fails
-            String minLen = PasswordPolicy.checkMinLength(request.getNewPassword().length());
-            if (minLen != null) {
-                throw new InvalidRequestException(minLen);
-            }
-            String maxLen = PasswordPolicy.checkMaxLength(request.getNewPassword().length());
-            if (maxLen != null) {
-                throw new InvalidRequestException(maxLen);
-            }
-            String lower = PasswordPolicy.checkLowercase(request.getNewPassword());
-            if (lower != null) {
-                throw new InvalidRequestException(lower);
-            }
-            String upper = PasswordPolicy.checkUppercase(request.getNewPassword());
-            if (upper != null) {
-                throw new InvalidRequestException(upper);
-            }
-            String digit = PasswordPolicy.checkDigit(request.getNewPassword());
-            if (digit != null) {
-                throw new InvalidRequestException(digit);
-            }
-            String special = PasswordPolicy.checkSpecialChar(request.getNewPassword());
-            if (special != null) {
-                throw new InvalidRequestException(special);
-            }
-            throw new InvalidRequestException(PasswordPolicy.MESSAGE);
-        }
+        validateNewPassword(request.getNewPassword(), "newPassword");
         String identifier = request.getIdentifier().trim();
         if (identifier.contains("@")) {
             identifier = identifier.toLowerCase(Locale.ROOT);
@@ -445,7 +357,7 @@ public class AuthService {
             throw new InvalidRequestException("Password change is not required for this account");
         }
         if (user.getPassword() == null || !passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
-            throw new BadCredentialsException("Current password is incorrect");
+            throw InvalidRequestException.field("currentPassword", "Current password is incorrect.", "INVALID_CURRENT_PASSWORD");
         }
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
         user.setPasswordChangedAt(LocalDateTime.now());
@@ -476,9 +388,7 @@ public class AuthService {
         if (!request.getNewPassword().equals(request.getConfirmNewPassword())) {
             throw new InvalidRequestException("New password and confirmation do not match");
         }
-        if (!PasswordPolicy.isValid(request.getNewPassword())) {
-            throw new InvalidRequestException(PasswordPolicy.MESSAGE);
-        }
+        validateNewPassword(request.getNewPassword(), "newPassword");
         User user = emailVerificationService.verifyPasswordResetOtp(request.getEmail(), request.getOtp());
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
         user.setPasswordChangedAt(LocalDateTime.now());
@@ -553,36 +463,81 @@ public class AuthService {
         }
     }
 
-    /** Bootstrap the admin account if it does not exist (dev only). */
+    /**
+     * Ensure the configured admin account exists with ADMIN authority and valid
+     * credentials. Safe initialization: an existing password hash is kept when
+     * it already matches the configured env password; otherwise it is synced to
+     * the configured env password so admin login works with .env. Never logs
+     * credentials and never stores plaintext.
+     */
     public void bootstrapAdminIfMissing() {
         if (!adminBootstrapEnabled) {
             return;
         }
-        String email = adminBootstrapEmail;
-        String password = adminBootstrapPassword;
-        if (email == null || email.isBlank() || password == null || password.isBlank()) {
+        String email = adminBootstrapEmail == null ? "" : adminBootstrapEmail.trim().toLowerCase(Locale.ROOT);
+        String password = adminBootstrapPassword == null ? "" : adminBootstrapPassword.trim();
+        if (email.isBlank() || password.isBlank()) {
             logAdminBootstrapSkipped("missing ADMIN_EMAIL or ADMIN_BOOTSTRAP_PASSWORD");
-            return;
-        }
-        if (userRepository.existsByEmail(email.toLowerCase())) {
-            logAdminBootstrapSkipped("admin account already exists: " + email);
             return;
         }
         Role adminRole = roleRepository.findByName(ROLE_ADMIN)
             .orElseThrow(() -> new IllegalStateException("Default role ROLE_ADMIN is not seeded"));
 
+        Optional<User> existingOpt = userRepository.findByEmailWithRoles(email);
+        if (existingOpt.isPresent()) {
+            User admin = existingOpt.get();
+            boolean changed = false;
+            if (admin.getRoles() == null) admin.setRoles(new HashSet<>());
+            if (admin.getRoles().stream().noneMatch(r -> ROLE_ADMIN.equals(r.getName()))) {
+                admin.getRoles().add(adminRole);
+                changed = true;
+            }
+            if (admin.getAccountStatus() != AccountStatus.ACTIVE) {
+                admin.setAccountStatus(AccountStatus.ACTIVE);
+                changed = true;
+            }
+            if (!admin.isEmailVerified()) {
+                admin.setEmailVerified(true);
+                changed = true;
+            }
+            if (admin.getUsername() == null || admin.getUsername().isBlank()) {
+                admin.setUsername("admin");
+                changed = true;
+            }
+            if (admin.getFullName() == null || admin.getFullName().isBlank()) {
+                admin.setFullName("Administrator");
+                changed = true;
+            }
+            boolean passwordMatches = admin.getPassword() != null
+                && passwordEncoder.matches(password, admin.getPassword());
+            if (!passwordMatches) {
+                admin.setPassword(passwordEncoder.encode(password));
+                admin.setPasswordChangedAt(LocalDateTime.now());
+                admin.setMustChangePassword(false);
+                changed = true;
+            } else if (admin.isMustChangePassword()) {
+                admin.setMustChangePassword(false);
+                changed = true;
+            }
+            if (changed) {
+                userRepository.save(admin);
+                logAdminBootstrapSkipped("admin account synchronized with configured environment credentials");
+            }
+            return;
+        }
+
         User admin = User.builder()
             .username("admin")
             .fullName("Administrator")
-            .email(email.toLowerCase())
+            .email(email)
             .password(passwordEncoder.encode(password)) // bcrypt; never plaintext
             .roles(new HashSet<>(Set.of(adminRole)))
             .accountStatus(AccountStatus.ACTIVE)
             .emailVerified(true)
-            .mustChangePassword(true) // force password change on first login
+            .mustChangePassword(false)
             .build();
         userRepository.save(admin);
-        logAdminBootstrapSkipped("admin account created: " + email + " (must change password on first login)");
+        logAdminBootstrapSkipped("admin account created from configured environment credentials");
     }
 
     /** Bootstrap the Bipin normal user if configured (dev only). */
@@ -660,6 +615,13 @@ public class AuthService {
             }
         }
         throw new IllegalStateException("Could not generate a unique username");
+    }
+
+    private void validateNewPassword(String password, String field) {
+        String firstError = PasswordPolicy.firstError(password);
+        if (firstError != null) {
+            throw InvalidRequestException.field(field, firstError, "PASSWORD_POLICY");
+        }
     }
 
     private void logAdminBootstrapSkipped(String reason) {

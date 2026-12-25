@@ -1,6 +1,5 @@
 package DuelCode_backend.dto;
 
-import DuelCode_backend.validation.PasswordPolicy;
 import DuelCode_backend.validation.UsernamePolicy;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -31,7 +30,6 @@ public class RegisterRequest {
     private String email;
 
     @NotBlank(message = "Password is required")
-    @Pattern(regexp = PasswordPolicy.REGEX, message = PasswordPolicy.MESSAGE)
     private String password;
 
     @Size(max = 50)

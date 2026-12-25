@@ -106,14 +106,17 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/code/languages").permitAll()
                 // Languages: read for authenticated users (no Judge0 credentials exposed)
                 .requestMatchers(HttpMethod.GET, "/api/languages/**").authenticated()
+                // Guest run/debug for public Level 1: custom input only, per-IP rate limited; submit stays protected
+                .requestMatchers(HttpMethod.POST, "/api/code/guest/run").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/code/guest/debug").permitAll()
                 // Code execution: authenticated + per-user rate limited
                 .requestMatchers(HttpMethod.POST, "/api/code/run").authenticated()
-                // Guest run for public Level 1: custom input only, per-IP rate limited; submit stays protected
-                .requestMatchers(HttpMethod.POST, "/api/code/guest/run").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/code/debug").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/code/submit").authenticated()
                 // Challenges / invitations: authenticated
                 .requestMatchers("/api/challenges/**").authenticated()
-                // Contests: authenticated; management admin-only                .requestMatchers(HttpMethod.GET, "/api/contests/**").authenticated()
+                // Contests: authenticated; management admin-only
+                .requestMatchers(HttpMethod.GET, "/api/contests/**").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/contests").hasRole(ROLE_ADMIN)
                 .requestMatchers(HttpMethod.PUT, "/api/contests/**").hasRole(ROLE_ADMIN)
                 .requestMatchers(HttpMethod.DELETE, "/api/contests/**").hasRole(ROLE_ADMIN)

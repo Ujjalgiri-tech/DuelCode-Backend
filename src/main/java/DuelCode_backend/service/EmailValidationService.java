@@ -46,7 +46,8 @@ public class EmailValidationService {
         validateSyntax(email);
         String domain = domainOf(email);
         if (gmailOnly && !isGmailDomain(domain)) {
-            throw new InvalidRequestException("Only valid Gmail addresses are accepted for registration.");
+            throw InvalidRequestException.field("email",
+                "Only valid Gmail addresses are accepted for registration.", "INVALID_EMAIL");
         }
         validateDeliverableDomain(domain);
         return email;
@@ -62,18 +63,19 @@ public class EmailValidationService {
 
     private void validateSyntax(String email) {
         if (email.isEmpty() || email.length() > 254 || !EMAIL_PATTERN.matcher(email).matches()) {
-            throw new InvalidRequestException("Enter a valid email address");
+            throw InvalidRequestException.field("email", "Enter a valid email address", "INVALID_EMAIL");
         }
     }
 
     private void validateDeliverableDomain(String domain) {
         if (!validateMailRouting) return;
         if (domain.equals("localhost")) {
-            throw new InvalidRequestException("Email domain cannot receive mail. Enter a deliverable email address.");
+            throw InvalidRequestException.field("email",
+                "Email domain cannot receive mail. Enter a deliverable email address.", "INVALID_EMAIL");
         }
         if (mailRoutingResolver == null || !mailRoutingResolver.hasValidMailRouting(domain)) {
-            throw new InvalidRequestException(
-                "This email domain cannot receive mail. Enter a deliverable email address.");
+            throw InvalidRequestException.field("email",
+                "This email domain cannot receive mail. Enter a deliverable email address.", "INVALID_EMAIL");
         }
     }
 

@@ -250,9 +250,11 @@ class AuthServiceTest {
             .thenReturn(Optional.of(admin));
         when(passwordEncoder.matches("wrong-password", "$2a$adminhash")).thenReturn(false);
 
-        assertThrows(BadCredentialsException.class, () -> service().changePasswordOnFirstLogin(
+        InvalidRequestException ex = assertThrows(InvalidRequestException.class, () -> service().changePasswordOnFirstLogin(
             firstLoginRequest("wrong-password", "BrandNew@1", "BrandNew@1")),
             "rotation must require the current password");
+        assertEquals("currentPassword", ex.getField());
+        assertEquals("INVALID_CURRENT_PASSWORD", ex.getErrorCode());
         verify(userRepository, never()).save(any(User.class));
         assertTrue(admin.isMustChangePassword(), "flag must stay set on failure");
     }

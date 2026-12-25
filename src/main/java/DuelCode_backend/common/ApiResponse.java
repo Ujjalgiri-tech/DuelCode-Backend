@@ -6,9 +6,14 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.util.Map;
 
 /**
- * Consistent API response envelope.
+ * Consistent API envelope for success and error responses.
+ *
+ * Error responses carry safe, user-facing details only: message, errorCode,
+ * optional fieldErrors and correlation data. Stack traces, SQL and secrets are
+ * never placed in this envelope.
  */
 @Data
 @Builder
@@ -19,8 +24,12 @@ public class ApiResponse<T> {
     private boolean success;
     private int status;
     private String message;
+    private String errorCode;
     private T data;
-    private long timestamp;
+    private Map<String, String> fieldErrors;
+    private Long timestamp;
+    private String requestPath;
+    private String traceId;
 
     public static <T> ApiResponse<T> success() {
         return success(null);
@@ -39,14 +48,26 @@ public class ApiResponse<T> {
     }
 
     public static <T> ApiResponse<T> error(int status, String message) {
-        return ApiResponse.<T>builder()
-            .success(false).status(status).message(message)
-            .data(null).timestamp(Instant.now().toEpochMilli()).build();
+        return error(status, message, null, null, null, null);
     }
 
     public static <T> ApiResponse<T> error(int status, String message, T data) {
         return ApiResponse.<T>builder()
             .success(false).status(status).message(message)
             .data(data).timestamp(Instant.now().toEpochMilli()).build();
+    }
+
+    public static <T> ApiResponse<T> error(int status, String message, String errorCode,
+                                           Map<String, String> fieldErrors,
+                                           String requestPath, String traceId) {
+        return ApiResponse.<T>builder()
+            .success(false).status(status).message(message)
+            .errorCode(errorCode)
+            .fieldErrors(fieldErrors)
+            .data(null)
+            .timestamp(Instant.now().toEpochMilli())
+            .requestPath(requestPath)
+            .traceId(traceId)
+            .build();
     }
 }

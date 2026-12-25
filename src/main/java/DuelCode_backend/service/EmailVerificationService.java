@@ -268,7 +268,7 @@ public class EmailVerificationService {
                 throw new InvalidRequestException("No pending registration found. Please register first.");
             }
             if (existing.isEmailVerified()) {
-                throw new InvalidRequestException("Email is already registered");
+                throw DuelCode_backend.exception.ConflictException.field("email", "An account with this email already exists. Try signing in instead.", "EMAIL_ALREADY_EXISTS");
             }
         } else if (purpose == EmailVerification.Purpose.LOGIN) {
             if (!userRepository.existsByEmail(email)) {
@@ -322,21 +322,21 @@ public class EmailVerificationService {
     }
 
     private EmailVerification requireActiveOtp(String email, EmailVerification.Purpose purpose) {
-        EmailVerification ev = verificationRepository.findTopByEmailAndPurposeOrderByCreatedAtDesc(email, purpose)
-            .orElseThrow(() -> new InvalidRequestException("No active OTP found. Please request a new one."));
+        EmailVerification ev =         verificationRepository.findTopByEmailAndPurposeOrderByCreatedAtDesc(email, purpose)
+            .orElseThrow(() -> new InvalidRequestException("No active verification code was found. Please request a new one.", "OTP_NOT_FOUND", "otp"));
         if (ev.isConsumed()) {
             recordAudit(ev, OtpVerification.Status.REUSED, "OTP already used");
-            throw new InvalidRequestException("This OTP was already used. Please request a new one.");
+            throw new InvalidRequestException("This verification code was already used. Request a new one.", "OTP_REUSED", "otp");
         }
         if (ev.isExpired()) {
             recordAudit(ev, OtpVerification.Status.EXPIRED, "OTP expired");
-            throw new InvalidRequestException("OTP has expired. Please request a new one.");
+            throw new InvalidRequestException("Your verification code has expired. Request a new one.", "OTP_EXPIRED", "otp");
         }
         if (ev.getAttempts() >= MAX_ATTEMPTS) {
             ev.setConsumedAt(LocalDateTime.now());
             verificationRepository.save(ev);
             recordAudit(ev, OtpVerification.Status.ATTEMPTS_EXCEEDED, "Maximum attempts exceeded");
-            throw new InvalidRequestException("Maximum OTP attempts exceeded. Please request a new one.");
+            throw new InvalidRequestException("Too many incorrect codes. Request a new verification code.", "OTP_ATTEMPTS_EXCEEDED", "otp");
         }
         return ev;
     }
@@ -351,9 +351,9 @@ public class EmailVerificationService {
                 ev.setConsumedAt(LocalDateTime.now());
                 verificationRepository.save(ev);
                 recordAudit(ev, OtpVerification.Status.ATTEMPTS_EXCEEDED, "Maximum attempts exceeded");
-                throw new InvalidRequestException("Maximum OTP attempts exceeded. Please request a new one.");
+                throw new InvalidRequestException("Too many incorrect codes. Request a new verification code.", "OTP_ATTEMPTS_EXCEEDED", "otp");
             }
-            throw new InvalidRequestException("Invalid OTP. Please check the code and try again.");
+            throw new InvalidRequestException("The verification code is incorrect.", "INVALID_OTP", "otp");
         }
     }
 

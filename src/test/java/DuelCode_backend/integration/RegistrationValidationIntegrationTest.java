@@ -53,7 +53,7 @@ class RegistrationValidationIntegrationTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(payload("Valid Name", null, email, bad)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.data.password").exists());
+                .andExpect(jsonPath("$.fieldErrors.password").exists());
         }
     }
 
@@ -64,7 +64,7 @@ class RegistrationValidationIntegrationTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(payload("Valid Name", bad, "user" + System.nanoTime() + "@example.com", "DuelCode@123")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.data.username").exists());
+                .andExpect(jsonPath("$.fieldErrors.username").exists());
         }
 
         for (String good : new String[]{"U", "Ujjal", "Bipin"}) {
@@ -85,6 +85,6 @@ class RegistrationValidationIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(payload("123", null, "name" + System.nanoTime() + "@example.com", "DuelCode@123")))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.data.fullName").exists());
+            .andExpect(jsonPath("$.fieldErrors.fullName").exists());
     }
 }

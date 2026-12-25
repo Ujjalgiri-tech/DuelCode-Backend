@@ -118,21 +118,19 @@ class CodeSubmissionServiceTest {
         CodeSubmitResponse r = service.submit("dev@example.com", request());
 
         assertEquals(Verdict.ACCEPTED, r.getVerdict());
-        assertEquals(100.0, r.getScore());
-        assertEquals(3, r.getPassedTestCases());
-        assertEquals(3, r.getTotalTestCases());
+        // Safe response: aggregate counts/score are not exposed to the client.
+        assertNull(r.getScore());
+        assertNull(r.getPassedTestCases());
+        assertNull(r.getTotalTestCases());
         assertEquals(ExecutionStatus.COMPLETED, r.getExecutionStatus());
         assertEquals(0.02, r.getExecutionTime());
         assertEquals(9500, r.getMemoryUsed());
         assertEquals(100L, r.getSubmissionId());
+        assertEquals("Your solution passed the evaluation.", r.getMessage());
 
-        // Hidden test must not expose input/expected/actual output.
-        var hidden = r.getTestCaseResults().stream().filter(t -> Boolean.TRUE.equals(t.getHidden())).findFirst().orElseThrow();
-        assertNull(hidden.getInput());
-        assertNull(hidden.getExpectedOutput());
-        assertNull(hidden.getActualOutput());
-        assertEquals(Verdict.ACCEPTED, hidden.getVerdict());
-        assertTrue(hidden.getPassed());
+        // Hidden test entries must never be sent to the client.
+        assertTrue(r.getTestCaseResults().stream().noneMatch(t -> Boolean.TRUE.equals(t.getHidden())));
+        assertEquals(2, r.getTestCaseResults().size());
 
         // Visible test exposes sample comparison.
         var sample = r.getTestCaseResults().get(0);
@@ -164,9 +162,11 @@ class CodeSubmissionServiceTest {
 
         CodeSubmitResponse r = service.submit("dev@example.com", request());
         assertEquals(Verdict.WRONG_ANSWER, r.getVerdict());
-        assertEquals(66.67, r.getScore());
-        assertEquals(2, r.getPassedTestCases());
-        assertEquals(3, r.getTotalTestCases());
+        assertNull(r.getScore());
+        assertNull(r.getPassedTestCases());
+        assertNull(r.getTotalTestCases());
+        assertEquals("Your solution did not produce the expected result for all evaluation checks.", r.getMessage());
+        assertTrue(r.getTestCaseResults().stream().noneMatch(t -> Boolean.TRUE.equals(t.getHidden())));
     }
 
     @Test
@@ -184,9 +184,10 @@ class CodeSubmissionServiceTest {
 
         CodeSubmitResponse r = service.submit("dev@example.com", request());
         assertEquals(Verdict.COMPILATION_ERROR, r.getVerdict());
-        assertEquals(0.0, r.getScore());
+        assertNull(r.getScore());
         assertEquals("main.py: line 1: invalid syntax", r.getCompilationOutput());
         assertTrue(r.getTestCaseResults().stream().allMatch(t -> t.getVerdict() == Verdict.COMPILATION_ERROR));
+        assertTrue(r.getTestCaseResults().stream().noneMatch(t -> Boolean.TRUE.equals(t.getHidden())));
     }
 
     @Test
@@ -203,8 +204,9 @@ class CodeSubmissionServiceTest {
 
         CodeSubmitResponse r = service.submit("dev@example.com", request());
         assertEquals(Verdict.RUNTIME_ERROR, r.getVerdict());
-        assertEquals(33.33, r.getScore());
+        assertNull(r.getScore());
         assertTrue(r.getStderr().contains("ZeroDivisionError"));
+        assertTrue(r.getTestCaseResults().stream().noneMatch(t -> Boolean.TRUE.equals(t.getHidden())));
     }
 
     @Test
@@ -233,8 +235,9 @@ class CodeSubmissionServiceTest {
 
         CodeSubmitResponse r = service.submit("dev@example.com", request());
         assertEquals(Verdict.ACCEPTED, r.getVerdict());
-        assertEquals(33, r.getTotalTestCases());
-        assertEquals(33, r.getPassedTestCases());
+        assertNull(r.getTotalTestCases());
+        assertNull(r.getPassedTestCases());
+        assertEquals(30, r.getTestCaseResults().size());
         verify(provider, times(2)).runTests(anyString(), anyString(), anyList(), anyDouble(), anyInt());
     }
 

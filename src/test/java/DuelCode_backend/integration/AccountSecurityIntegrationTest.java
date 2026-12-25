@@ -6,6 +6,7 @@ import DuelCode_backend.dto.OtpVerifyRequest;
 import DuelCode_backend.dto.RegisterRequest;
 import DuelCode_backend.dto.UserUpdateDTO;
 import DuelCode_backend.exception.InvalidRequestException;
+import DuelCode_backend.exception.ConflictException;
 import DuelCode_backend.model.EmailVerification;
 import DuelCode_backend.model.OtpVerification;
 import DuelCode_backend.model.User;
@@ -119,8 +120,8 @@ class AccountSecurityIntegrationTest {
         assertTrue(active.isEmailVerified());
         assertEquals("Pending User Renamed", active.getFullName());
 
-        // Duplicate registration after verification is rejected.
-        assertThrows(InvalidRequestException.class,
+        // Duplicate registration after verification is rejected (HTTP 409 conflict).
+        assertThrows(ConflictException.class,
             () -> authService.register(registerReq(email, "Secret@456", "Again")));
 
         List<OtpVerification> audit = otpVerificationRepository.findByEmailOrderByAttemptedAtDesc(email);

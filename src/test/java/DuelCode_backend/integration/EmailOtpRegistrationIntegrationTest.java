@@ -5,6 +5,7 @@ import DuelCode_backend.dto.LoginRequest;
 import DuelCode_backend.dto.OtpVerifyRequest;
 import DuelCode_backend.dto.RegisterRequest;
 import DuelCode_backend.exception.InvalidRequestException;
+import DuelCode_backend.exception.ConflictException;
 import DuelCode_backend.model.EmailVerification;
 import DuelCode_backend.model.User;
 import DuelCode_backend.repository.EmailVerificationRepository;
@@ -116,7 +117,7 @@ class EmailOtpRegistrationIntegrationTest {
         assertNotNull(login.getToken());
 
         // 7. Duplicate registration is rejected
-        assertThrows(InvalidRequestException.class,
+        assertThrows(ConflictException.class,
             () -> authService.register(registerRequest(email)));
 
         // 8. Passwordless OTP login works for the verified account

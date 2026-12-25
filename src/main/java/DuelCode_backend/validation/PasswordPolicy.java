@@ -5,7 +5,7 @@ package DuelCode_backend.validation;
  *
  * 8-14 characters, at least one uppercase letter, one lowercase letter,
  * one number and one special character from @ / $ ! & *.
- * Validation is performed server-side; UI should display friendly hints.
+ * Validation is performed server-side; UI displays the first unmet rule.
  */
 public final class PasswordPolicy {
 
@@ -20,19 +20,21 @@ public final class PasswordPolicy {
     public static final String REGEX =
         "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[@/$!&*])[A-Za-z\\d@/$!&*]{8,14}$";
 
-    /**
-     * Primary user-friendly message shown when password fails validation.
-     * Individual checks are reported separately for better UX.
-     */
+    /** Full policy message used for documentation and the initial UI hint. */
     public static final String MESSAGE =
         "Password must be 8–14 characters and contain at least one uppercase letter, "
             + "one lowercase letter, one number, and one special character (@, /, $, !, &, *).";
 
-    /**
-     * Short hint for UI placeholders or inline feedback.
-     * Display one line at a time in the UI.
-     */
-    public static final String UI_HINT = "8-14 chars, 1 uppercase, 1 lowercase, 1 number, 1 special char (@/$!&*)";
+    /** Simple initial hint shown before the user types. */
+    public static final String INITIAL_HINT = "Password must be at least 8 characters.";
+
+    public static final String MIN_LENGTH_MESSAGE = "Your password must contain at least 8 characters.";
+    public static final String MAX_LENGTH_MESSAGE = "Your password cannot exceed 14 characters.";
+    public static final String UPPERCASE_MESSAGE = "Add at least one uppercase letter (A–Z).";
+    public static final String LOWERCASE_MESSAGE = "Add at least one lowercase letter (a–z).";
+    public static final String NUMBER_MESSAGE = "Add at least one number (0–9).";
+    public static final String SPECIAL_MESSAGE =
+        "Add at least one special character, such as @, /, $, !, & or *.";
 
     private PasswordPolicy() {
     }
@@ -41,63 +43,43 @@ public final class PasswordPolicy {
         return password != null && password.matches(REGEX);
     }
 
-    /**
-     * Check minimum length requirement.
-     */
+    /** Ordered first-unmet-rule check used by services and the UI. */
+    public static String firstError(String password) {
+        if (password == null) return MIN_LENGTH_MESSAGE;
+        String err = checkMinLength(password.length());
+        if (err != null) return err;
+        err = checkMaxLength(password.length());
+        if (err != null) return err;
+        err = checkUppercase(password);
+        if (err != null) return err;
+        err = checkLowercase(password);
+        if (err != null) return err;
+        err = checkDigit(password);
+        if (err != null) return err;
+        return checkSpecialChar(password);
+    }
+
     public static String checkMinLength(int length) {
-        if (length < MIN_LENGTH) {
-            return "Password must be at least " + MIN_LENGTH + " characters";
-        }
-        return null;
+        return length < MIN_LENGTH ? MIN_LENGTH_MESSAGE : null;
     }
 
-    /**
-     * Check maximum length requirement.
-     */
     public static String checkMaxLength(int length) {
-        if (length > MAX_LENGTH) {
-            return "Password must not exceed " + MAX_LENGTH + " characters";
-        }
-        return null;
+        return length > MAX_LENGTH ? MAX_LENGTH_MESSAGE : null;
     }
 
-    /**
-     * Check for at least one lowercase letter.
-     */
     public static String checkLowercase(String password) {
-        if (password == null || !password.matches(".*[a-z].*")) {
-            return "Password must contain at least one lowercase letter";
-        }
-        return null;
+        return (password == null || !password.matches(".*[a-z].*")) ? LOWERCASE_MESSAGE : null;
     }
 
-    /**
-     * Check for at least one uppercase letter.
-     */
     public static String checkUppercase(String password) {
-        if (password == null || !password.matches(".*[A-Z].*")) {
-            return "Password must contain at least one uppercase letter";
-        }
-        return null;
+        return (password == null || !password.matches(".*[A-Z].*")) ? UPPERCASE_MESSAGE : null;
     }
 
-    /**
-     * Check for at least one digit.
-     */
     public static String checkDigit(String password) {
-        if (password == null || !password.matches(".*\\d.*")) {
-            return "Password must contain at least one number";
-        }
-        return null;
+        return (password == null || !password.matches(".*\\d.*")) ? NUMBER_MESSAGE : null;
     }
 
-    /**
-     * Check for at least one special character from the allowed set.
-     */
     public static String checkSpecialChar(String password) {
-        if (password == null || !password.matches(".*[@/$!&*].*")) {
-            return "Password must contain at least one special character (@, /, $, !, &, *)";
-        }
-        return null;
+        return (password == null || !password.matches(".*[@/$!&*].*")) ? SPECIAL_MESSAGE : null;
     }
 }

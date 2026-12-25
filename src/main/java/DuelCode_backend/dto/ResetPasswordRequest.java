@@ -19,11 +19,9 @@ public class ResetPasswordRequest {
     private String otp;
 
     @NotBlank(message = "New password is required")
-    @Pattern(regexp = PasswordPolicy.REGEX, message = PasswordPolicy.MESSAGE)
     private String newPassword;
 
     @NotBlank(message = "Please confirm your new password")
-    @Size(max = PasswordPolicy.MAX_LENGTH, message = "Confirm password must not exceed 14 characters")
     private String confirmNewPassword;
 
     public String getEmail() { return email; }

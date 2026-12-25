@@ -5,26 +5,20 @@ import java.util.Locale;
 /**
  * Authoritative username and display-name rules.
  *
- * Username: 1-10 characters, letters and spaces allowed, no numbers or special symbols.
- * Full name: separate display-name field; letters with spaces and common
- * name punctuation are allowed, but digits-only values are rejected.
+ * Username: 1-10 alphabetic characters (letters only), no spaces, numbers or
+ * special symbols. Full name: separate display-name field; letters with spaces
+ * and common name punctuation are allowed, but digits-only values are rejected.
  */
 public final class UsernamePolicy {
 
-    /**
-     * Username regex: 1-10 characters, letters (A-Za-z) and spaces allowed.
-     * Rejects numbers, special symbols. At least one letter must be present.
-     */
-    public static final String USERNAME_REGEX = "^[A-Za-z ]{1,10}$";
+    /** Username regex: 1-10 alphabetic characters (A-Za-z only). */
+    public static final String USERNAME_REGEX = "^[A-Za-z]{1,10}$";
     public static final String USERNAME_MESSAGE =
-        "Username must be 1–10 characters, letters and spaces allowed (no numbers or special characters)";
+        "Username must be 1–10 letters only (no numbers, spaces or special characters)";
 
-    /**
-     * Helper: check that username contains at least one letter (not spaces only).
-     */
     public static boolean hasLetter(String username) {
         if (username == null) return false;
-        return username.trim().matches(".*[A-Za-z].*");
+        return username.matches(".*[A-Za-z].*");
     }
 
     public static final String FULL_NAME_REGEX = "^[\\p{L}][\\p{L} .'-]*$";
@@ -35,8 +29,7 @@ public final class UsernamePolicy {
     }
 
     public static boolean isValidUsername(String username) {
-        if (username == null) return false;
-        return username.matches(USERNAME_REGEX) && hasLetter(username);
+        return username != null && username.matches(USERNAME_REGEX);
     }
 
     public static boolean isValidFullName(String fullName) {

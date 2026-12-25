@@ -8,7 +8,10 @@ import DuelCode_backend.dto.CodeSubmitResponse;
 import DuelCode_backend.dto.CodingSessionDTO;
 import DuelCode_backend.dto.CodingSessionRequest;
 import DuelCode_backend.dto.PageResponse;
+import DuelCode_backend.dto.DebugSuggestionRequest;
+import DuelCode_backend.dto.DebugSuggestionResponse;
 import DuelCode_backend.dto.SubmissionDTO;
+import DuelCode_backend.service.DebugSuggestionService;
 import DuelCode_backend.service.CodeExecutionService;
 import DuelCode_backend.service.CodeSubmissionService;
 import DuelCode_backend.service.CodingSessionService;
@@ -48,12 +51,15 @@ public class CodeExecutionController {
     private final CodingSessionService sessionService;
     private final SubmissionService legacySubmissionService;
     private final ExecutionRateLimiter rateLimiter;
+    private final DebugSuggestionService debugSuggestionService;
 
     public CodeExecutionController(CodeExecutionService executionService,
                                    CodeSubmissionService submissionService,
                                    CodingSessionService sessionService,
                                    SubmissionService legacySubmissionService,
-                                   ExecutionRateLimiter rateLimiter) {
+                                   ExecutionRateLimiter rateLimiter,
+                                   DebugSuggestionService debugSuggestionService) {
+        this.debugSuggestionService = debugSuggestionService;
         this.executionService = executionService;
         this.submissionService = submissionService;
         this.sessionService = sessionService;
@@ -85,6 +91,22 @@ public class CodeExecutionController {
                                                  HttpServletRequest httpRequest) {
         rateLimiter.checkAndRecord("guest:" + clientKey(httpRequest));
         return ApiResponse.success(executionService.run(request));
+    }
+
+    /** Optional debugging suggestions for the authenticated user's own code/diagnostics. */
+    @PostMapping("/debug")
+    public ApiResponse<DebugSuggestionResponse> debug(@RequestBody @Valid DebugSuggestionRequest request,
+                                                      Authentication authentication) {
+        rateLimiter.checkAndRecord(userKey(authentication));
+        return ApiResponse.success(debugSuggestionService.suggest(request));
+    }
+
+    /** Guest debugging for the public Level 1 preview: custom input/output only, never hidden tests. */
+    @PostMapping("/guest/debug")
+    public ApiResponse<DebugSuggestionResponse> guestDebug(@RequestBody @Valid DebugSuggestionRequest request,
+                                                           HttpServletRequest httpRequest) {
+        rateLimiter.checkAndRecord("guest:" + clientKey(httpRequest));
+        return ApiResponse.success(debugSuggestionService.suggest(request));
     }
 
     /** Submit code: judge against the problem's database test cases. */

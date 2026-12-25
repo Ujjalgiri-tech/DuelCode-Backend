@@ -58,8 +58,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     SecurityContextHolder.getContext().setAuthentication(authToken);
                 }
             }
+        } catch (io.jsonwebtoken.ExpiredJwtException e) {
+            request.setAttribute("jwt.error", "expired");
+            SecurityContextHolder.clearContext();
         } catch (Exception e) {
-            // Invalid JWT -> do not set authentication; protected endpoints will 401.
+            request.setAttribute("jwt.error", "invalid");
             SecurityContextHolder.clearContext();
         }
 
