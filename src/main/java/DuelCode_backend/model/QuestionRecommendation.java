@@ -61,6 +61,11 @@ public class QuestionRecommendation {
     private Double recommendationScore = 0.0;
 
     /** Skill/topic being evaluated, e.g. the problem's module name. */
+    /** Null for the generic dashboard recommendation; set for module-scoped recommendations. */
+    @Column(name = "module_id")
+    private Long moduleId;
+
+    /** Skill/topic being evaluated, e.g. the problem's module name. */
     @Column(name = "skill_being_evaluated", length = 200)
     private String skillBeingEvaluated;
 

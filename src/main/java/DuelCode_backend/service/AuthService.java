@@ -5,6 +5,7 @@ import DuelCode_backend.dto.AuthResponse;
 import DuelCode_backend.dto.ChangePasswordRequest;
 import DuelCode_backend.dto.FirstLoginChangePasswordRequest;
 import DuelCode_backend.dto.LoginRequest;
+import DuelCode_backend.dto.OtpDeliveryDTO;
 import DuelCode_backend.dto.OtpVerifyRequest;
 import DuelCode_backend.dto.ResetPasswordRequest;
 import DuelCode_backend.dto.RegisterRequest;
@@ -298,7 +299,7 @@ public class AuthService {
     /**
      * Resend an OTP for registration or login (respects cooldown).
      */
-    public void resendOtp(String email, String purpose) {
+    public OtpDeliveryDTO resendOtp(String email, String purpose) {
         if (purpose == null || purpose.isBlank()) {
             throw new InvalidRequestException("OTP purpose is required");
         }
@@ -311,7 +312,7 @@ public class AuthService {
         if (p == EmailVerification.Purpose.EMAIL_CHANGE) {
             throw new InvalidRequestException("Email change codes must be requested from account settings.");
         }
-        emailVerificationService.resendOtp(email, p);
+        return emailVerificationService.resendOtp(email, p);
     }
 
     /**
@@ -371,11 +372,19 @@ public class AuthService {
      * point of view (no account enumeration); an OTP is sent only when an
      * active account exists for the email.
      */
-    public void requestPasswordReset(String email) {
+    public OtpDeliveryDTO requestPasswordReset(String email) {
         if (email == null || email.isBlank()) {
-            return;
+            throw new InvalidRequestException("Email is required");
         }
-        emailVerificationService.createPasswordResetOtp(email);
+        return emailVerificationService.createPasswordResetOtp(email);
+    }
+
+    /** Public delivery status for an opaque OTP request id (no OTP or account data). */
+    public OtpDeliveryDTO getOtpDeliveryStatus(String requestId) {
+        if (requestId == null || requestId.isBlank()) {
+            throw new InvalidRequestException("Delivery request id is required");
+        }
+        return emailVerificationService.getOtpDeliveryStatus(requestId);
     }
 
     /**

@@ -19,7 +19,8 @@ class EmailVerificationDevExposureTest {
             mock(RoleRepository.class),
             mock(PasswordEncoder.class),
             mock(EmailService.class),
-            mock(OtpAuditService.class));
+            mock(OtpAuditService.class),
+            mock(OtpDeliveryService.class));
         ReflectionTestUtils.setField(s, "devExposureEnabled", enabled);
         ReflectionTestUtils.setField(s, "activeProfiles", profiles);
         return s;

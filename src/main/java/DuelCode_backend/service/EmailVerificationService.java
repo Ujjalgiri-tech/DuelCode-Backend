@@ -1,6 +1,7 @@
 package DuelCode_backend.service;
 
 import DuelCode_backend.Enum.AccountStatus;
+import DuelCode_backend.dto.OtpDeliveryDTO;
 import DuelCode_backend.exception.InvalidRequestException;
 import DuelCode_backend.model.EmailVerification;
 import DuelCode_backend.model.OtpVerification;
@@ -17,10 +18,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -45,6 +48,7 @@ public class EmailVerificationService {
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
     private final OtpAuditService otpAuditService;
+    private final OtpDeliveryService otpDeliveryService;
 
     @Value("${otp.expiration-minutes:5}")
     private int otpExpirationMinutes;
@@ -138,25 +142,31 @@ public class EmailVerificationService {
         emailService.sendOtp(email, otp, "login", expiresAt);
     }
 
-    /** Creates a password-reset OTP silently for unknown/inactive emails. */
-    public void createPasswordResetOtp(String email) {
+    /**
+     * Creates a password-reset OTP when an active account exists. The response
+     * is always generic for unknown emails (no account enumeration) and the
+     * delivery status is tracked independently so the UI can show accepted,
+     * processing, sent or failed without exposing whether the account exists.
+     */
+    public OtpDeliveryDTO createPasswordResetOtp(String email) {
         email = normalize(email);
         User user = userRepository.findByEmail(email).orElse(null);
         if (user == null || !user.isActive()) {
-            return;
+            return otpDeliveryService.genericAccepted("password-reset",
+                "If an account exists for this email, a reset code will be sent. Check your inbox and spam folder.",
+                RESEND_COOLDOWN_SECONDS);
         }
-        LocalDateTime cooldownCutoff = LocalDateTime.now().minusSeconds(RESEND_COOLDOWN_SECONDS);
-        long recentCount = verificationRepository.countByEmailAndPurposeAndCreatedAtAfter(
-            email, EmailVerification.Purpose.PASSWORD_RESET, cooldownCutoff);
-        if (recentCount > 0) {
-            return;
+        long remaining = cooldownRemaining(email, EmailVerification.Purpose.PASSWORD_RESET);
+        if (remaining > 0) {
+            return otpDeliveryService.genericAccepted("password-reset",
+                "A reset code was already requested recently. Please wait before requesting another.", remaining);
         }
         String otp = generateOtp();
         String otpHash = passwordEncoder.encode(otp);
         LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(otpExpirationMinutes);
         verificationRepository.deleteByEmailAndPurpose(email, EmailVerification.Purpose.PASSWORD_RESET);
         saveChallenge(user.getId(), email, EmailVerification.Purpose.PASSWORD_RESET, otp, otpHash, expiresAt);
-        emailService.sendOtp(email, otp, "password-reset", expiresAt);
+        return otpDeliveryService.dispatch(email, otp, "password-reset", expiresAt);
     }
 
     /**
@@ -257,10 +267,29 @@ public class EmailVerificationService {
     }
 
     /** Resends an OTP for REGISTRATION, LOGIN or PASSWORD_RESET. */
-    public void resendOtp(String email, EmailVerification.Purpose purpose) {
+    public OtpDeliveryDTO resendOtp(String email, EmailVerification.Purpose purpose) {
         email = normalize(email);
         if (purpose == EmailVerification.Purpose.EMAIL_CHANGE) {
             throw new InvalidRequestException("Email change codes must be requested from account settings.");
+        }
+        if (purpose == EmailVerification.Purpose.PASSWORD_RESET) {
+            User existing = userRepository.findByEmail(email).orElse(null);
+            if (existing == null || !existing.isActive()) {
+                return otpDeliveryService.genericAccepted("password-reset",
+                    "If an account exists for this email, a reset code will be sent. Check your inbox and spam folder.",
+                    RESEND_COOLDOWN_SECONDS);
+            }
+            long remaining = cooldownRemaining(email, purpose);
+            if (remaining > 0) {
+                return otpDeliveryService.genericAccepted("password-reset",
+                    "A reset code was already requested recently. Please wait before requesting another.", remaining);
+            }
+            String otp = generateOtp();
+            String otpHash = passwordEncoder.encode(otp);
+            LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(otpExpirationMinutes);
+            verificationRepository.deleteByEmailAndPurpose(email, purpose);
+            saveChallenge(existing.getId(), email, purpose, otp, otpHash, expiresAt);
+            return otpDeliveryService.dispatch(email, otp, "password-reset", expiresAt);
         }
         if (purpose == EmailVerification.Purpose.REGISTRATION) {
             User existing = userRepository.findByEmail(email).orElse(null);
@@ -274,12 +303,6 @@ public class EmailVerificationService {
             if (!userRepository.existsByEmail(email)) {
                 throw new InvalidRequestException("No account found with this email");
             }
-        } else if (purpose == EmailVerification.Purpose.PASSWORD_RESET) {
-            // Do not reveal whether an account exists.
-            User existing = userRepository.findByEmail(email).orElse(null);
-            if (existing == null || !existing.isActive()) {
-                return;
-            }
         }
         enforceCooldown(email, purpose, "Please wait before requesting another OTP.");
         User user = userRepository.findByEmail(email).orElse(null);
@@ -289,9 +312,13 @@ public class EmailVerificationService {
         LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(otpExpirationMinutes);
         verificationRepository.deleteByEmailAndPurpose(email, purpose);
         saveChallenge(userId, email, purpose, otp, otpHash, expiresAt);
-        String purposeText = purpose == EmailVerification.Purpose.PASSWORD_RESET
-            ? "password-reset" : purpose.name().toLowerCase(Locale.ROOT);
+        String purposeText = purpose.name().toLowerCase(Locale.ROOT);
         emailService.sendOtp(email, otp, purposeText, expiresAt);
+        return otpDeliveryService.acceptedWithoutTracking(purposeText, "OTP resent. Please check your email.");
+    }
+
+    public OtpDeliveryDTO getOtpDeliveryStatus(String requestId) {
+        return otpDeliveryService.poll(requestId);
     }
 
     public List<EmailVerification> listVerificationRecords(String email) {
@@ -311,6 +338,14 @@ public class EmailVerificationService {
             .devOtpCode(isDevExposureActive() ? otp : null)
             .build();
         verificationRepository.save(ev);
+    }
+
+    private long cooldownRemaining(String email, EmailVerification.Purpose purpose) {
+        Optional<EmailVerification> latest = verificationRepository
+            .findTopByEmailAndPurposeOrderByCreatedAtDesc(email, purpose);
+        if (latest.isEmpty() || latest.get().getCreatedAt() == null) return 0;
+        long elapsed = Duration.between(latest.get().getCreatedAt(), LocalDateTime.now()).getSeconds();
+        return Math.max(0, RESEND_COOLDOWN_SECONDS - elapsed);
     }
 
     private void enforceCooldown(String email, EmailVerification.Purpose purpose, String message) {

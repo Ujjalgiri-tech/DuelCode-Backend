@@ -31,4 +31,6 @@ public class CodeRunResponse {
     private Integer memoryLimitMb;
     /** True when provider cut output/error at its size cap. */
     private Boolean truncated;
+    /** True when stdout matched a public sample expected output for the same input. */
+    private Boolean matchesExpectedOutput;
 }

@@ -7,6 +7,7 @@ import DuelCode_backend.dto.FirstLoginChangePasswordRequest;
 import DuelCode_backend.dto.ForgotPasswordRequest;
 import DuelCode_backend.dto.LoginRequest;
 import DuelCode_backend.dto.OAuth2ExchangeRequest;
+import DuelCode_backend.dto.OtpDeliveryDTO;
 import DuelCode_backend.dto.OtpLoginRequest;
 import DuelCode_backend.dto.OtpVerifyRequest;
 import DuelCode_backend.dto.RefreshTokenRequest;
@@ -68,9 +69,9 @@ public class AuthController {
 
     /** Resend an OTP for registration, login or password reset (respects cooldown). */
     @PostMapping("/resend-otp")
-    public ApiResponse<Void> resendOtp(@Valid @RequestBody ResendOtpRequest request) {
-        authService.resendOtp(request.getEmail(), request.getPurpose());
-        return ApiResponse.success(HttpStatus.OK.value(), null, "OTP resent. Please check your email.");
+    public ApiResponse<OtpDeliveryDTO> resendOtp(@Valid @RequestBody ResendOtpRequest request) {
+        OtpDeliveryDTO delivery = authService.resendOtp(request.getEmail(), request.getPurpose());
+        return ApiResponse.success(HttpStatus.OK.value(), delivery, delivery.getMessage());
     }
 
     /** Login with email-or-username + password. Requires email-verified, active account. */
@@ -101,10 +102,16 @@ public class AuthController {
 
     /** Step 1 of password reset: sends a reset OTP when an active account exists. */
     @PostMapping("/forgot-password")
-    public ApiResponse<Void> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
-        authService.requestPasswordReset(request.getEmail());
-        return ApiResponse.success(HttpStatus.OK.value(), null,
-            "If an account exists for this email, a reset code has been sent.");
+    public ApiResponse<OtpDeliveryDTO> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        OtpDeliveryDTO delivery = authService.requestPasswordReset(request.getEmail());
+        return ApiResponse.success(HttpStatus.OK.value(), delivery, delivery.getMessage());
+    }
+
+    /** Public polling endpoint for the status of an OTP email delivery. */
+    @GetMapping("/otp-delivery/{requestId}")
+    public ApiResponse<OtpDeliveryDTO> otpDeliveryStatus(@PathVariable String requestId) {
+        OtpDeliveryDTO delivery = authService.getOtpDeliveryStatus(requestId);
+        return ApiResponse.success(HttpStatus.OK.value(), delivery, delivery.getMessage());
     }
 
     /** Step 2 of password reset: verify OTP and set the new password. */

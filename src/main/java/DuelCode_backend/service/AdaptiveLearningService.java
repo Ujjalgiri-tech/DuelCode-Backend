@@ -3,6 +3,7 @@ package DuelCode_backend.service;
 import DuelCode_backend.Enum.*;
 import DuelCode_backend.config.AdaptiveLearningProperties;
 import DuelCode_backend.dto.*;
+import DuelCode_backend.exception.AdaptiveEngineException;
 import DuelCode_backend.exception.InvalidRequestException;
 import DuelCode_backend.exception.ResourceNotFoundException;
 import DuelCode_backend.model.*;
@@ -56,11 +57,19 @@ public class AdaptiveLearningService {
     private final LearningSessionRepository sessionRepository;
     private final LearningAttemptRepository attemptRepository;
     private final QuestionRecommendationRepository recommendationRepository;
+    private final ModuleLearningSessionRepository moduleSessionRepository;
     private final AdaptiveLearningProperties props;
+    private final PythonAdaptiveLearningClient pythonAdaptiveLearningClient;
 
     private static final Set<Verdict> COMPLETED_VERDICTS = EnumSet.of(
         Verdict.ACCEPTED, Verdict.WRONG_ANSWER, Verdict.COMPILATION_ERROR,
         Verdict.RUNTIME_ERROR, Verdict.TIME_LIMIT_EXCEEDED, Verdict.MEMORY_LIMIT_EXCEEDED);
+
+    /** Same evaluated set the Python engine counts for accuracy. */
+    private static final Set<Verdict> EVALUATED_VERDICTS = EnumSet.of(
+        Verdict.ACCEPTED, Verdict.WRONG_ANSWER, Verdict.COMPILATION_ERROR,
+        Verdict.RUNTIME_ERROR, Verdict.TIME_LIMIT_EXCEEDED, Verdict.MEMORY_LIMIT_EXCEEDED,
+        Verdict.PRESENTATION_ERROR);
 
     // ------------------------------------------------------------------ users
 
@@ -126,12 +135,13 @@ public class AdaptiveLearningService {
             }
         }
 
-        // 2) Recommendation lifecycle from judged submissions.
+        // 2) Recommendation lifecycle from judged submissions (generic and module-scoped).
         for (Submission s : subs) {
             if (!isCompleted(s) || s.getProblem() == null) continue;
             recommendationRepository
-                .findByUserIdAndProblemIdAndStatus(user.getId(), s.getProblem().getId(), RecommendationStatus.PENDING)
-                .ifPresent(r -> {
+                .findByUserIdAndProblemIdAndStatusOrderByCreatedAtDesc(
+                    user.getId(), s.getProblem().getId(), RecommendationStatus.PENDING)
+                .forEach(r -> {
                     if (s.getVerdict() == Verdict.ACCEPTED) {
                         r.setStatus(RecommendationStatus.COMPLETED);
                         r.setCompletedAt(LocalDateTime.now());
@@ -271,8 +281,10 @@ public class AdaptiveLearningService {
     private LearningSession attributeSession(User user, Submission s) {
         if (s.getProblem() == null) return null;
         Optional<QuestionRecommendation> pending = recommendationRepository
-            .findByUserIdAndProblemIdAndStatus(user.getId(), s.getProblem().getId(), RecommendationStatus.PENDING);
-        if (pending.isPresent() && pending.get().getSession() != null) return pending.get().getSession();
+            .findByUserIdAndProblemIdAndStatusOrderByCreatedAtDesc(
+                user.getId(), s.getProblem().getId(), RecommendationStatus.PENDING)
+            .stream().filter(r -> r.getSession() != null).findFirst();
+        if (pending.isPresent()) return pending.get().getSession();
         LearningSession active = sessionRepository
             .findFirstByUserIdAndSessionStatusOrderByStartedAtDesc(user.getId(), LearningSessionStatus.ACTIVE)
             .orElse(null);
@@ -288,7 +300,38 @@ public class AdaptiveLearningService {
     public void recordSubmission(Submission submission) {
         if (submission == null || submission.getUser() == null || submission.getProblem() == null) return;
         if (!isCompleted(submission)) return; // PENDING/INTERNAL carry no user signal
-        recompute(submission.getUser());
+        // The caller may pass a detached submission whose user/problem are lazy
+        // proxies from a closed session. Resolve managed entities by id inside
+        // this transaction before touching associations.
+        Long userId = submission.getUser().getId();
+        Long problemId = submission.getProblem().getId();
+        User user = userId == null ? null : userRepository.findById(userId).orElse(null);
+        Problem problem = problemId == null ? null : problemRepository.findById(problemId).orElse(null);
+        if (user == null || problem == null) return;
+        recompute(user);
+        // Official ACCEPTED unlocks the session; a failed official submission clears
+        // a Run-only unlock so Next stays locked until a correct attempt succeeds.
+        if (problem.getModule() != null) {
+            moduleSessionRepository.findByUserIdAndModuleIdForUpdate(
+                    user.getId(), problem.getModule().getId())
+                .filter(s -> s.getCurrentProblem() != null
+                    && s.getCurrentProblem().getId().equals(problem.getId()))
+                .filter(s -> submission.getSubmittedAt() == null
+                    || s.getCurrentAssignedAt() == null
+                    || !submission.getSubmittedAt().isBefore(s.getCurrentAssignedAt()))
+                .ifPresent(s -> {
+                    if (submission.getVerdict() == Verdict.ACCEPTED) {
+                        if (!s.isCurrentAccepted()) {
+                            s.setCurrentAccepted(true);
+                            s.setCurrentRunVerified(false);
+                            moduleSessionRepository.save(s);
+                        }
+                    } else if (s.isCurrentRunVerified() && !s.isCurrentAccepted()) {
+                        s.setCurrentRunVerified(false);
+                        moduleSessionRepository.save(s);
+                    }
+                });
+        }
     }
 
     // --------------------------------------------------------------- scoring
@@ -538,7 +581,7 @@ public class AdaptiveLearningService {
     private RecommendationDTO nextInternal(User user, LearningSession session, UserSkillProfile profile) {
         // Stable: an existing PENDING recommendation for this session is returned as-is.
         Optional<QuestionRecommendation> pending = recommendationRepository
-            .findByUserIdAndStatusOrderByCreatedAtDesc(user.getId(), RecommendationStatus.PENDING);
+            .findTopByUserIdAndModuleIdIsNullAndStatusOrderByCreatedAtDesc(user.getId(), RecommendationStatus.PENDING);
         if (pending.isPresent()) {
             QuestionRecommendation r = pending.get();
             boolean assessmentMode = session.getAssessmentType() == AssessmentType.INITIAL_ASSESSMENT;
@@ -568,7 +611,7 @@ public class AdaptiveLearningService {
             }
         } else {
             target = recommendationRepository
-                .findByUserIdAndStatusOrderByCreatedAtDesc(user.getId(), RecommendationStatus.PENDING)
+                .findTopByUserIdAndModuleIdIsNullAndStatusOrderByCreatedAtDesc(user.getId(), RecommendationStatus.PENDING)
                 .orElse(null);
         }
         if (target != null && target.getStatus() == RecommendationStatus.PENDING) {
@@ -591,6 +634,230 @@ public class AdaptiveLearningService {
         return sessionRepository.findFirstByUserIdAndSessionStatusOrderByStartedAtDesc(
                 user.getId(), LearningSessionStatus.ACTIVE)
             .map(s -> sessionDto(s)).orElse(null);
+    }
+
+    // ------------------------------------------- module-scoped Python adaptive
+
+    private final Map<String, Object> moduleRecommendationLocks = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Module-scoped recommendation path. Python receives only this user's
+     * evaluated attempts for this module and that module's active questions,
+     * computes overall/recent accuracy and difficulty (below 40 EASY,
+     * 40-80 MEDIUM, above 80 HARD), and selects one real unsolved question.
+     * Java validates the returned ID and persists the recommendation.
+     */
+    public record ModuleEngineDecision(Map<String, Object> decision, Problem chosen) {}
+
+    /**
+     * Runs the existing Python engine for one user + one module. Java validates
+     * any chosen problem against the module's active unsolved questions.
+     */
+    @Transactional
+    public ModuleEngineDecision evaluateModuleEngine(User user, Module module, Long lastRecommendedProblemId) {
+        return evaluateModuleEngine(user, module, lastRecommendedProblemId, null);
+    }
+
+    /**
+     * Runs the Python engine for one user + module and optionally excludes the
+     * current question from the next selection.
+     */
+    @Transactional
+    public ModuleEngineDecision evaluateModuleEngine(User user, Module module, Long lastRecommendedProblemId,
+                                                    Long excludedProblemId) {
+        recompute(user);
+        Long moduleId = module.getId();
+        List<Problem> active = problemRepository.findByModuleId(moduleId).stream()
+            .filter(p -> Boolean.TRUE.equals(p.getActive()))
+            .sorted(Comparator.comparing(Problem::getId))
+            .collect(Collectors.toList());
+        List<Submission> moduleSubs = userSubmissions(user.getId()).stream()
+            .filter(s -> s.getProblem() != null && s.getProblem().getModule() != null
+                && moduleId.equals(s.getProblem().getModule().getId()))
+            .collect(Collectors.toList());
+        Set<Long> solved = moduleSubs.stream()
+            .filter(s -> s.getVerdict() == Verdict.ACCEPTED)
+            .map(s -> s.getProblem().getId()).collect(Collectors.toSet());
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("module_name", module.getName());
+        payload.put("recent_window_size", pythonAdaptiveLearningClient.getRecentWindowSize());
+        payload.put("sliding_window_min_attempts", pythonAdaptiveLearningClient.getSlidingWindowMinAttempts());
+        if (lastRecommendedProblemId != null) payload.put("last_recommended_problem_id", lastRecommendedProblemId);
+        if (excludedProblemId != null) payload.put("excluded_problem_ids", List.of(excludedProblemId));
+        List<Map<String, Object>> attempts = new ArrayList<>();
+        for (Submission s : moduleSubs) {
+            if (s.getVerdict() == null || !EVALUATED_VERDICTS.contains(s.getVerdict())) continue;
+            Map<String, Object> a = new LinkedHashMap<>();
+            a.put("problem_id", s.getProblem().getId());
+            a.put("verdict", s.getVerdict().name());
+            if (s.getSubmittedAt() != null) a.put("submitted_at", s.getSubmittedAt().toString());
+            attempts.add(a);
+        }
+        payload.put("attempts", attempts);
+        List<Map<String, Object>> candidates = new ArrayList<>();
+        for (Problem p : active) {
+            Map<String, Object> c = new LinkedHashMap<>();
+            c.put("problem_id", p.getId());
+            c.put("title", p.getTitle());
+            c.put("difficulty", p.getDifficulty() == null ? "EASY" : p.getDifficulty().name());
+            c.put("solved", solved.contains(p.getId()));
+            candidates.add(c);
+        }
+        payload.put("candidates", candidates);
+
+        Map<String, Object> decision = pythonAdaptiveLearningClient.decide(payload);
+        Long chosenId = asLong(decision.get("selected_problem_id"));
+        String pySelectedDifficulty = asString(decision.get("selected_difficulty"));
+        Problem chosen = null;
+        if (chosenId != null) {
+            chosen = active.stream().filter(p -> p.getId().equals(chosenId)).findFirst()
+                .orElseThrow(() -> new AdaptiveEngineException("Python engine chose a question outside the module"));
+            if (solved.contains(chosen.getId())) {
+                throw new AdaptiveEngineException("Python engine chose an already-solved question");
+            }
+            if (excludedProblemId != null && excludedProblemId.equals(chosen.getId())) {
+                throw new AdaptiveEngineException("Python engine chose an excluded current question");
+            }
+            if (pySelectedDifficulty != null && chosen.getDifficulty() != null
+                    && !chosen.getDifficulty().name().equalsIgnoreCase(pySelectedDifficulty)) {
+                throw new AdaptiveEngineException("Python engine difficulty did not match the question");
+            }
+        }
+        return new ModuleEngineDecision(decision, chosen);
+    }
+
+    @Transactional
+    public ModuleRecommendationDTO getModuleRecommendation(String email, Long moduleId, boolean refresh) {
+        if (moduleId == null) throw new InvalidRequestException("Module id is required");
+        User user = requireUser(email);
+        Module module = moduleRepository.findById(moduleId)
+            .orElseThrow(() -> new ResourceNotFoundException("Module not found: " + moduleId));
+        Object lock = moduleRecommendationLocks.computeIfAbsent("module-rec:" + user.getId() + ":" + moduleId, k -> new Object());
+        synchronized (lock) {
+            recompute(user);
+            Optional<QuestionRecommendation> pendingOpt = recommendationRepository
+                .findTopByUserIdAndModuleIdAndStatusOrderByCreatedAtDesc(
+                    user.getId(), moduleId, RecommendationStatus.PENDING);
+            Long pendingProblemId = pendingOpt.map(r -> r.getProblem() == null ? null : r.getProblem().getId()).orElse(null);
+            Long lastRecommended = (refresh || pendingOpt.isEmpty()) ? pendingProblemId : null;
+
+            ModuleEngineDecision result = evaluateModuleEngine(user, module, lastRecommended);
+            Map<String, Object> decision = result.decision();
+            Problem chosen = result.chosen();
+            Long chosenId = chosen == null ? null : chosen.getId();
+            String pySelectedDifficulty = asString(decision.get("selected_difficulty"));
+
+            // When an unrefreshed PENDING recommendation is still the engine's pick, keep it stable.
+            if (pendingOpt.isPresent() && !refresh && pendingProblemId != null && pendingProblemId.equals(chosenId)) {
+                Problem existing = chosen;
+                QuestionRecommendation rec = pendingOpt.get();
+                if (existing != null && existing.getDifficulty() != null
+                        && existing.getDifficulty().name().equalsIgnoreCase(pySelectedDifficulty)) {
+                    return buildModuleDto(module, decision, existing, rec);
+                }
+            }
+
+            supersedeModulePending(user.getId(), moduleId);
+            if (chosen == null) {
+                // Module completed or no active questions: no fake ID is persisted.
+                return buildModuleDto(module, decision, null, null);
+            }
+            String reason = asString(decision.get("reason"));
+            if (reason == null || reason.isBlank()) reason = "Selected from your measured performance in " + module.getName() + ".";
+
+            LearningSession activeSession = sessionRepository
+                .findFirstByUserIdAndSessionStatusOrderByStartedAtDesc(user.getId(), LearningSessionStatus.ACTIVE)
+                .orElse(null);
+            QuestionRecommendation saved = recommendationRepository.save(QuestionRecommendation.builder()
+                .user(user)
+                .problem(chosen)
+                .session(activeSession)
+                .moduleId(moduleId)
+                .recommendationReason(reason)
+                .recommendationScore(asDouble(decision.get("overall_accuracy")))
+                .skillBeingEvaluated(module.getName())
+                .difficulty(chosen.getDifficulty())
+                .status(RecommendationStatus.PENDING)
+                .build());
+            return buildModuleDto(module, decision, chosen, saved);
+        }
+    }
+
+    private void supersedeModulePending(Long userId, Long moduleId) {
+        recommendationRepository.findByUserIdAndModuleIdAndStatus(userId, moduleId, RecommendationStatus.PENDING)
+            .forEach(old -> { old.setStatus(RecommendationStatus.SUPERSEDED); recommendationRepository.save(old); });
+    }
+
+    private ModuleRecommendationDTO buildModuleDto(Module module, Map<String, Object> decision,
+                                                   Problem problem, QuestionRecommendation rec) {
+        ModuleMetadata.Meta meta = ModuleMetadata.forModule(module.getName(), module.getDescription());
+        String reason = rec != null && rec.getRecommendationReason() != null && !rec.getRecommendationReason().isBlank()
+            ? rec.getRecommendationReason() : asString(decision.get("reason"));
+        return ModuleRecommendationDTO.builder()
+            .moduleId(module.getId())
+            .moduleName(module.getName())
+            .moduleDisplayName(meta.displayName())
+            .moduleDescription(meta.description())
+            .engine(asString(decision.get("engine")))
+            .overallAccuracy(asDouble(decision.get("overall_accuracy")))
+            .recentAccuracy(asDouble(decision.get("recent_accuracy")))
+            .recentWindowSize(asInt(decision.get("recent_window_size")))
+            .attemptsInWindow(asInt(decision.get("attempts_in_window")))
+            .acceptedInWindow(asInt(decision.get("accepted_in_window")))
+            .evaluatedAttempts(asInt(decision.get("evaluated_attempts")))
+            .acceptedAttempts(asInt(decision.get("accepted_attempts")))
+            .recommendedDifficulty(asString(decision.get("recommended_difficulty")))
+            .difficultyBasis(asString(decision.get("difficulty_basis")))
+            .difficultyMetricAccuracy(asDouble(decision.get("difficulty_metric_accuracy")))
+            .slidingWindowActive(asBoolean(decision.get("sliding_window_active")))
+            .slidingWindowMinAttempts(asInt(decision.get("sliding_window_min_attempts")))
+            .possibleWindows(asInt(decision.get("possible_windows")))
+            .windowStartIndex(asInt(decision.get("window_start_index")))
+            .windowEndIndex(asInt(decision.get("window_end_index")))
+            .reason(reason)
+            .fallbackUsed(asBoolean(decision.get("fallback_used")))
+            .moduleCompleted(asBoolean(decision.get("module_completed")))
+            .recommendationId(rec == null ? null : rec.getId())
+            .problemId(problem == null ? null : problem.getId())
+            .title(problem == null ? null : problem.getTitle())
+            .slug(problem == null ? null : problem.getSlug())
+            .description(problem == null ? null : problem.getDescription())
+            .difficulty(problem == null || problem.getDifficulty() == null ? null : problem.getDifficulty().name())
+            .timeLimit(problem == null ? null : problem.getTimeLimit())
+            .memoryLimit(problem == null ? null : problem.getMemoryLimit())
+            .supportedLanguages(problem == null ? null : problem.getSupportedLanguages())
+            .totalQuestions(asInt(decision.get("total_questions")))
+            .solvedQuestions(asInt(decision.get("solved_questions")))
+            .createdAt(rec == null ? null : rec.getCreatedAt())
+            .build();
+    }
+
+    private String asString(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private Long asLong(Object value) {
+        if (value instanceof Number n) return n.longValue();
+        if (value == null) return null;
+        try { return Long.valueOf(String.valueOf(value)); } catch (NumberFormatException e) { return null; }
+    }
+
+    private Integer asInt(Object value) {
+        if (value instanceof Number n) return n.intValue();
+        if (value == null) return null;
+        try { return Integer.valueOf(String.valueOf(value)); } catch (NumberFormatException e) { return null; }
+    }
+
+    private Double asDouble(Object value) {
+        if (value instanceof Number n) return n.doubleValue();
+        if (value == null) return null;
+        try { return Double.valueOf(String.valueOf(value)); } catch (NumberFormatException e) { return null; }
+    }
+
+    private Boolean asBoolean(Object value) {
+        if (value instanceof Boolean b) return b;
+        return value == null ? null : Boolean.valueOf(String.valueOf(value));
     }
 
     // ------------------------------------------------------------- generation
@@ -627,8 +894,8 @@ public class AdaptiveLearningService {
 
         Problem problem = pick.problem();
 
-        // Supersede any older PENDING (at most one pending at a time).
-        recommendationRepository.findByUserIdAndStatus(user.getId(), RecommendationStatus.PENDING)
+        // Supersede any older generic PENDING (module-scoped ones are managed separately).
+        recommendationRepository.findByUserIdAndModuleIdIsNullAndStatus(user.getId(), RecommendationStatus.PENDING)
             .forEach(old -> { old.setStatus(RecommendationStatus.SUPERSEDED); recommendationRepository.save(old); });
 
         return recommendationRepository.save(QuestionRecommendation.builder()

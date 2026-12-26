@@ -23,6 +23,9 @@ public class CodeRunRequest {
     @NotBlank(message = "Unsupported programming language.")
     private String language;
 
+    /** Optional problem id; enables sample expected-output verification for Run. */
+    private Long problemId;
+
     /** Custom standard input; may be empty. */
     @Size(max = 1_000_000, message = "Input is too large.")
     private String input;

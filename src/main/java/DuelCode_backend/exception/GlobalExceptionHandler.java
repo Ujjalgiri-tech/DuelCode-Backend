@@ -250,6 +250,14 @@ public class GlobalExceptionHandler {
         return fail(HttpStatus.SERVICE_UNAVAILABLE, "EMAIL_DELIVERY_FAILED", MSG_EMAIL_FAILED, null, request);
     }
 
+    // --- Adaptive learning engine ---
+    @ExceptionHandler(AdaptiveEngineException.class)
+    public ResponseEntity<ApiResponse<Void>> handleAdaptiveEngine(AdaptiveEngineException ex, HttpServletRequest request) {
+        log.warn("Adaptive engine unavailable: {}", ex.getMessage());
+        return fail(HttpStatus.SERVICE_UNAVAILABLE, "ADAPTIVE_ENGINE_UNAVAILABLE",
+            "Recommendations are temporarily unavailable. Please try again.", null, request);
+    }
+
     // --- Judge0 / code execution ---
     @ExceptionHandler(Judge0Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleJudge0(Judge0Exception ex, HttpServletRequest request) {

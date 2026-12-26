@@ -16,6 +16,7 @@ import DuelCode_backend.service.CodeExecutionService;
 import DuelCode_backend.service.CodeSubmissionService;
 import DuelCode_backend.service.CodingSessionService;
 import DuelCode_backend.service.ExecutionRateLimiter;
+import DuelCode_backend.service.SequentialLearningService;
 import DuelCode_backend.service.SubmissionService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -52,14 +53,17 @@ public class CodeExecutionController {
     private final SubmissionService legacySubmissionService;
     private final ExecutionRateLimiter rateLimiter;
     private final DebugSuggestionService debugSuggestionService;
+    private final SequentialLearningService sequentialLearningService;
 
     public CodeExecutionController(CodeExecutionService executionService,
                                    CodeSubmissionService submissionService,
                                    CodingSessionService sessionService,
                                    SubmissionService legacySubmissionService,
                                    ExecutionRateLimiter rateLimiter,
-                                   DebugSuggestionService debugSuggestionService) {
+                                   DebugSuggestionService debugSuggestionService,
+                                   SequentialLearningService sequentialLearningService) {
         this.debugSuggestionService = debugSuggestionService;
+        this.sequentialLearningService = sequentialLearningService;
         this.executionService = executionService;
         this.submissionService = submissionService;
         this.sessionService = sessionService;
@@ -78,7 +82,9 @@ public class CodeExecutionController {
     public ApiResponse<CodeRunResponse> run(@RequestBody CodeRunRequest request,
                                             Authentication authentication) {
         rateLimiter.checkAndRecord(userKey(authentication));
-        return ApiResponse.success(executionService.run(request));
+        CodeRunResponse response = executionService.run(request);
+        sequentialLearningService.verifyRunOutput(userKey(authentication), request, response);
+        return ApiResponse.success(response);
     }
 
     /**
